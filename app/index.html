@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventory ERP</title>
+<meta name="description" content="Products, stock, purchasing, billing and reports.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231f3a5f%22/%3E%3Cpath d=%22M8 7v18M24 7v18M8 12h16M8 19h16%22 stroke=%22white%22 stroke-width=%222.500%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/print.css">
+<style id="printPage"></style>
+</head>
+<body>
+<section id="login" class="login" hidden></section>
+
+<div id="app" class="app" hidden>
+  <aside class="side" id="side">
+    <div class="brand"><span class="logo" data-company-logo></span><b data-company-name dir="auto"></b></div>
+    <nav id="nav" aria-label="Main"></nav>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="main">
+    <header class="top">
+      <button type="button" class="btn icon menu" id="menuBtn" aria-label="Open menu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <b class="top-name" data-company-name dir="auto"></b>
+      <span class="fy" id="fy"></span>
+      <button type="button" class="me" id="me" title="Change password"><b id="meName"></b><span id="meRole"></span></button>
+      <button type="button" class="btn" id="logout">Sign out</button>
+    </header>
+    <div class="demo-bar" id="demoBar" hidden>Sample data for trying the app. Nothing here is a real record, and it is kept apart from your own data.</div>
+    <div class="page-h" id="pageHead"></div>
+    <nav class="tabs" id="tabs" aria-label="Section" hidden></nav>
+    <main id="view" class="view"></main>
+  </div>
+</div>
+
+<div class="toasts"><div id="toast" class="toast" role="status" aria-live="polite" hidden></div><div id="lowToast" class="toast warn" role="status" aria-live="polite" hidden></div></div>
+<div id="printArea"></div>
+
+<noscript>This app needs JavaScript.</noscript>
+
+<!-- Libraries, stored with the app so it works without internet -->
+<script src="js/vendor/xlsx.full.min.js" defer></script>
+<script src="js/vendor/jspdf.umd.min.js" defer></script>
+<script src="js/vendor/jspdf.plugin.autotable.min.js" defer></script>
+<script src="js/vendor/pdf-fonts.js" defer></script>
+<script src="js/vendor/qrcode.min.js" defer></script>
+<!-- Core and data access -->
+<script src="js/core/util.js" defer></script>
+<script src="js/core/fmt.js" defer></script>
+<script src="js/data/db.js" defer></script>
+<!-- Business rules: no screen code here -->
+<script src="js/domain/permissions.js" defer></script>
+<script src="js/domain/settings.js" defer></script>
+<script src="js/domain/audit.js" defer></script>
+<script src="js/domain/auth.js" defer></script>
+<script src="js/domain/masters.js" defer></script>
+<script src="js/domain/stock.js" defer></script>
+<script src="js/domain/products.js" defer></script>
+<script src="js/domain/importer.js" defer></script>
+<script src="js/domain/tax.js" defer></script>
+<script src="js/domain/parties.js" defer></script>
+<script src="js/domain/sales.js" defer></script>
+<script src="js/domain/purchases.js" defer></script>
+<script src="js/domain/production.js" defer></script>
+<script src="js/domain/reports.js" defer></script>
+<script src="js/domain/backup.js" defer></script>
+<!-- Interface toolkit and documents -->
+<script src="js/ui/base.js" defer></script>
+<script src="js/ui/pickers.js" defer></script>
+<script src="js/ui/form.js" defer></script>
+<script src="js/ui/shell.js" defer></script>
+<script src="js/ui/lowstock.js" defer></script>
+<script src="js/docs/documents.js" defer></script>
+<script src="js/docs/pdf.js" defer></script>
+<!-- Screens -->
+<script src="js/views/login.js" defer></script>
+<script src="js/views/dashboard.js" defer></script>
+<script src="js/views/products.js" defer></script>
+<script src="js/views/import.js" defer></script>
+<script src="js/views/inventory.js" defer></script>
+<script src="js/views/masters.js" defer></script>
+<script src="js/views/parties.js" defer></script>
+<script src="js/views/billing.js" defer></script>
+<script src="js/views/sales.js" defer></script>
+<script src="js/views/purchases.js" defer></script>
+<script src="js/views/production.js" defer></script>
+<script src="js/views/reports.js" defer></script>
+<script src="js/views/settings.js" defer></script>
+<script src="js/demo.js" defer></script>
+<script src="js/main.js" defer></script>
+</body>
+</html>
