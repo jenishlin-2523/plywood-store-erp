@@ -56,28 +56,40 @@
   function editor(root, old, start = {}) {
     const p = old || start, s = E.settings.get('product'), baseQuantity = old ? old.quantity : undefined, baseRev = old ? old.rev || 0 : undefined, bars = can('barcodes.manage'), lockQty = old && !can('inventory.adjust'), lockCost = !can('products.costEdit'), hideCost = !can('products.costView');
     const add = (kind, what) => ({ options: names(kind), newLabel: can('masters.edit') ? t => `Add ${what} “${t}”` : undefined });
+    /* Switching between square feet and square metres converts the quantity and prices on the form, unless the tick is taken off. */
+    const K = E.units, was = old && E.data.get('units', old.unitId), NUMS = [['quantity', U.qty], ['purchasePrice', U.money], ['mrp', U.money], ['sellingPrice', U.money]], shown = (n, round) => (n === null || n === undefined || n === '' ? '' : round(n));
+    let now = old, unitNow = was;                         // the product as the form shows it, and in which unit
+    const baseOf = () => (now ? U.qty(now.quantity) : undefined);
+    function follow() {
+      if (!old) return; const to = E.masters.byName('units', form.get('unit')), swap = K.opposite(was, to);
+      form.show('convert', swap); const next = swap && form.get('convert') ? to : was; if (next === unitNow) return;
+      const after = next === was ? old : Object.assign({}, old, K.after('products', old, K.factor(was, next))), k = K.factor(unitNow, next);
+      for (const [f, round] of NUMS) { const n = U.parseNum(form.get(f)); if (n === null || Number.isNaN(n)) continue; form.set(f, shown(n === round(now[f] || 0) ? after[f] : f === 'quantity' ? n * k : n / k, round)); }
+      now = after; unitNow = next; form.show('reason', U.parseNum(form.get('quantity')) !== baseOf());
+    }
     const form = ui.form([
       Object.assign({ name: 'category', label: 'Category', type: 'combo', value: p.category || '' }, add('categories', 'category')),
       Object.assign({ name: 'brand', label: 'Brand', type: 'combo', value: p.brand || '' }, add('brands', 'brand')),
       { name: 'name', label: 'Name', value: E.products.ownName(p) },
-      { name: 'quantity', label: 'Quantity', type: 'num', value: old ? p.quantity : '', disabled: lockQty, hint: old ? (lockQty ? 'Changes through receipts, sales and adjustments.' : 'Changing this records a stock adjustment.') : 'Opening stock', onChange: v => { if (old) form.show('reason', U.parseNum(v) !== baseQuantity); } },
-      Object.assign({ name: 'unit', label: 'Unit', type: 'combo', value: p.unit || '' }, add('units', 'unit')),
+      { name: 'quantity', label: 'Quantity', type: 'num', value: old ? U.qty(p.quantity) : '', disabled: lockQty, hint: old ? (lockQty ? 'Changes through receipts, sales and adjustments.' : 'Changing this records a stock adjustment.') : 'Opening stock', onChange: v => { if (old) form.show('reason', U.parseNum(v) !== baseOf()); } },
+      Object.assign({ name: 'unit', label: 'Unit', type: 'combo', value: p.unit || '', onChange: () => follow() }, add('units', 'unit')),
+      old && { name: 'convert', label: 'Convert the quantity and prices to this unit. Take the tick off only if the old unit was entered by mistake.', type: 'check', value: true, span: 2, onChange: () => follow() },
       { name: 'rack', label: 'Rack', type: 'combo', required: s.needRack, value: p.rack || '', options: () => E.products.racks(), newLabel: t => `Use rack ${t}`, hint: 'Shown to staff only, never on customer bills.' },
       { name: 'code', label: 'Code', required: s.needCode && !s.autoCode, value: p.code, hint: s.autoCode ? 'Scan or type it. Leave blank to use the next number.' : 'Scan it or type it.', buttons: [E.views.scanButton(v => form.set('code', v))] },
-      { name: 'purchasePrice', label: 'Purchase price', type: 'num', value: hideCost ? '' : old ? p.purchasePrice : p.purchasePrice || '', disabled: lockCost || hideCost, placeholder: hideCost ? 'Hidden' : '', hint: lockCost ? 'Your role cannot change this.' : '' },
-      { name: 'mrp', label: 'MRP', type: 'num', value: p.mrp ?? '' },
+      { name: 'purchasePrice', label: 'Purchase price', type: 'num', value: hideCost ? '' : old ? shown(p.purchasePrice, U.money) : p.purchasePrice || '', disabled: lockCost || hideCost, placeholder: hideCost ? 'Hidden' : '', hint: lockCost ? 'Your role cannot change this.' : '' },
+      { name: 'mrp', label: 'MRP', type: 'num', value: shown(p.mrp, U.money) },
       { name: 'measurement', label: 'Measurement', type: 'measure', value: p.measurement },
       { name: 'thickness', label: 'Thickness', type: 'combo', value: p.thickness || '', placeholder: `Such as 5 ${s.thicknessUnits[0] || 'mm'}`, options: () => E.products.thicknesses(), newLabel: t => `Use ${U.readThickness(t, s.thicknessUnits[0]).text}`, hint: 'For glass and plywood' },
-      { name: 'sellingPrice', label: 'Selling price', type: 'num', value: p.sellingPrice ?? '', hint: E.settings.get('billing').mrpDiscount ? `Used on new bills. Blank: MRP less ${F.pct(E.settings.get('billing').mrpDiscount)}.` : 'Used on new bills. Blank: the MRP.' },
+      { name: 'sellingPrice', label: 'Selling price', type: 'num', value: shown(p.sellingPrice, U.money), hint: E.settings.get('billing').mrpDiscount ? `Used on new bills. Blank: MRP less ${F.pct(E.settings.get('billing').mrpDiscount)}.` : 'Used on new bills. Blank: the MRP.' },
       { name: 'barcode', label: 'Barcode', value: p.barcode || '', disabled: !bars, hint: bars ? 'Separate several with a comma. The Code can be scanned too.' : 'Your role cannot change barcodes.',
         buttons: bars && [E.views.scanButton(v => form.set('barcode', E.barcodes.read([...E.barcodes.read(form.get('barcode')), v]).join(', '))), { label: 'Generate', title: 'Make a barcode for goods that came without one', onClick: b => ui.run(async () => { const c = await E.barcodes.next(); form.set('barcode', E.barcodes.read([...E.barcodes.read(form.get('barcode')), c]).join(', ')); form.touch(); }, { button: b }) }] },
       { name: 'notes', label: 'Notes', type: 'area', rows: 3, value: p.notes || '', span: 2, hint: 'Optional. For staff, not printed on bills.' },
       { name: 'reason', label: 'Reason for the quantity change', type: 'combo', span: 2, options: () => E.settings.get('inventory').reasons },
     ]);
-    form.show('reason', false);
+    form.show('reason', false); if (old) form.show('convert', false);
     form.input('code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); form.focus('purchasePrice'); } });   // a scanner ends with Enter
     const save = (b, another) => ui.run(async () => {
-      const d = form.read(); if (hideCost && old) delete d.purchasePrice;
+      const d = form.read(); if (hideCost && old) delete d.purchasePrice; d.convert = !!d.convert && unitNow !== was;
       const cost_ = U.parseNum(d.purchasePrice), mrp = U.parseNum(d.mrp);
       if (cost_ > 0 && mrp > 0 && mrp < cost_ && !await ui.confirm({ title: 'MRP is below the purchase price', message: `MRP ${F.money(mrp)} is less than the purchase price ${F.money(cost_)}. Save it anyway?`, ok: 'Save anyway' })) return;
       const others = old && U.codeKey(old.code) === U.codeKey(d.code) ? [] : E.products.allByCode(d.code);
@@ -99,9 +111,11 @@
   E.route('products/:id/edit', (root, { id }) => editor(root, find(id)), { perm: 'products.edit', nav: 'products' });
 
   /* ---------- detail ---------- */
+  /** What a movement did to the stock, in one short text. Moving a rack and converting the unit change no goods. */
+  E.views.changeText = m => (m.type === 'TRANSFER' ? 'Moved' : m.type === 'UNIT' ? 'Converted' : (m.qty > 0 ? '+' : '−') + F.qty(Math.abs(m.qty)));
   E.views.movementColumns = (withItem = true) => [
     { key: 'at', label: 'When', width: 160, text: m => F.dateTime(m.at), sort: m => m.at + m.seq / 1e6 }, withItem && { key: 'name', label: 'Product' }, withItem && { key: 'code', label: 'Code', width: 130 }, { key: 'rack', label: 'Rack', width: 74 }, { key: 'type', label: 'Movement', width: 160, text: m => E.stock.TYPES[m.type] },
-    { key: 'qty', label: 'Change', num: true, width: 100, text: m => (m.type === 'TRANSFER' ? 'Moved' : (m.qty > 0 ? '+' : '−') + F.qty(Math.abs(m.qty))) }, { key: 'after', label: 'Balance', num: true, width: 110, text: m => `${F.qty(m.after)} ${m.unit}` },
+    { key: 'qty', label: 'Change', num: true, width: 100, text: E.views.changeText }, { key: 'after', label: 'Balance', num: true, width: 110, text: m => `${F.qty(m.after)} ${m.unit}` },
     { key: 'refNo', label: 'Document', width: 105 }, { key: 'note', label: 'Note' }, { key: 'by', label: 'By', width: 130 },
   ].filter(Boolean);
   E.route('products/:id', (root, { id }) => {

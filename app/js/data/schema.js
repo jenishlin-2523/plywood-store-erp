@@ -4,7 +4,7 @@
 window.ERP = window.ERP || {};
 (function (E) {
   const no = [['no', { unique: true }]], item = [['itemId', {}]];
-  E.SCHEMA_VERSION = 3;                                    // 2: products may share a code. 3: barcodes, glass cutting, drafts, rough bills
+  E.SCHEMA_VERSION = 4;                                    // 2: products may share a code. 3: barcodes, glass cutting, drafts, rough bills. 4: who may delete raw materials
   E.SCHEMA = {
     meta: [], companyVersions: [], users: [['username', { unique: true }]], roles: [],
     categories: [], brands: [], units: [],

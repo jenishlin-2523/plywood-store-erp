@@ -103,7 +103,9 @@ table{border-collapse:separate;border-spacing:0;width:100%}
 .sheet .grid-scroll>table{min-width:var(--min,0)}.sheet td,.sheet th{border-inline-end:1px solid var(--line)}.sheet th{border-inline-end-color:var(--line2)}.sheet td:last-child,.sheet th:last-child{border-inline-end:0}.sheet tbody tr:last-child td{border-bottom:1px solid var(--line)}.sheet td.wrap{min-width:220px}
 .grid tr.sel td,.grid tbody tr.sel[data-id]:hover td{background:var(--soft);box-shadow:inset 0 1px 0 var(--accent),inset 0 -1px 0 var(--accent)}
 .grid tr.sel td:first-child{box-shadow:inset 1px 1px 0 var(--accent),inset 0 -1px 0 var(--accent)}.grid tr.sel td:last-child{box-shadow:inset 0 1px 0 var(--accent),inset -1px -1px 0 var(--accent)}
-.grid tr.none td{height:auto;border:0;cursor:default}.grid .row-btns{display:flex;gap:6px;justify-content:flex-end}
+.grid tr.none td{height:auto;border:0;cursor:default}.grid .row-btns{display:flex;gap:6px;justify-content:flex-end}.grid td.acts,.grid th.acts{position:sticky;inset-inline-end:0;z-index:1}.grid td.acts{background:#fff}.grid th.acts{z-index:3}.grid tfoot td.acts{background:#f4f6f9;z-index:2}.acts .row-btns{gap:4px;justify-content:flex-start}.acts .ico{width:15px;height:15px}
+.compare{max-height:44dvh;overflow:auto;border:1px solid var(--line);border-radius:var(--r)}.compare table{min-width:940px}.compare th{position:sticky;top:0;z-index:1;background:var(--head);text-align:center;font-weight:650;padding:0 8px;height:28px;white-space:nowrap}.compare tr+tr th{top:28px;border-bottom:1px solid var(--line2);font-weight:500;color:var(--ink2)}.compare th.num{text-align:end}.compare th[rowspan]{text-align:start;border-bottom:1px solid var(--line2);min-width:180px}
+.compare td{padding:5px 8px;border-bottom:1px solid var(--line)}.compare td.num{color:var(--ink2)}.compare td.num b{color:var(--ink);font-weight:600}.compare td small{display:block;color:var(--muted)}.compare tbody tr:last-child td{border-bottom:0}.compare tfoot td{position:sticky;bottom:0;background:#f4f6f9;border-top:1px solid var(--line2);font-weight:650}.compare tfoot td.num{color:var(--ink)}
 .pager{display:flex;align-items:center;gap:10px;padding:6px 10px;border-top:1px solid var(--line);color:var(--ink2);flex-wrap:wrap}.pager .combo{width:106px}.pager .btn{height:28px;width:28px}.pager input{height:28px}
 .lines{overflow-x:auto}.lines table{min-width:720px}.lines th{text-align:start;font-weight:650;background:var(--head);padding:6px 8px;border-bottom:1px solid var(--line2);white-space:nowrap}.lines th.num{text-align:end}.lines td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:middle}.lines input.num{text-align:end}.lines label{display:inline-flex;align-items:center;gap:7px}.lines input[type=checkbox],.lines input[type=radio]{display:block}.lines tr.over td{background:var(--bad-bg)}
 input.num{text-align:end;font-variant-numeric:tabular-nums}
@@ -176,6 +178,7 @@ input.num{text-align:end;font-variant-numeric:tabular-nums}
 /* ---------- smaller screens ---------- */
 @media (max-width:1180px){.pos{grid-template-columns:minmax(0,1fr) 300px}.cols.side-r{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:900px){
+  .acts .btn.icon.sm{width:32px;height:32px}.grid td.acts,.grid th.acts{border-inline-start:1px solid var(--line2)}.grid tfoot td.acts{border-inline-start:0}
   .grid-scroll>table{min-width:var(--min,0)}
   .app{grid-template-columns:minmax(0,1fr)}.menu{display:inline-flex}
   .side{position:fixed;inset-block:0;inset-inline-start:0;width:250px;z-index:50;transform:translateX(-102%);visibility:hidden;transition:transform .18s,visibility .18s}[dir=rtl] .side{transform:translateX(102%)}.side.open{transform:none;visibility:visible}
@@ -184,6 +187,7 @@ input.num{text-align:end;font-variant-numeric:tabular-nums}
   .pos,.cols,.set{grid-template-columns:minmax(0,1fr)}.subnav{display:flex;flex-wrap:wrap}.subnav a{background:#fff;border-color:var(--line)}
 }
 @media (max-width:620px){
+  .compare table{min-width:0;width:max-content}.compare th[rowspan]{min-width:0}.compare th[rowspan],.compare td:first-child{max-width:132px}
   .pager .combo{display:none}.pick button{grid-template-columns:minmax(0,1fr) auto}
   .figures.four{grid-template-columns:repeat(2,minmax(0,1fr))}.links a{grid-template-columns:minmax(0,1fr)}
   .form,.nine{grid-template-columns:minmax(0,1fr)}.f{grid-column:auto}.fy,.me span{display:none}

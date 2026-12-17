@@ -10,7 +10,9 @@
   const KEY = () => `erp-bill:${E.data.name()}:${E.auth.user().id}`;
   const keep = () => { try { sessionStorage.setItem(KEY(), JSON.stringify(bill)); } catch { /* storage full: the bill stays in memory */ } };
   const usable = l => { const it = S.itemOf(l); return it && !it.gone; };
-  const load = () => { let b = null; try { b = JSON.parse(sessionStorage.getItem(KEY())); } catch { /* ignore */ } bill = Object.assign(blank(), b); bill.lines = bill.lines.filter(usable); if (bill.replaces) { const o = E.data.get('invoices', bill.replaces); if (!o || o.cancelledAt) bill = blank(); } if (bill.draftId && !E.data.get('drafts', bill.draftId)) bill.draftId = bill.draftNo = ''; };
+  /** Brings the lines to the units their items have today, for a bill begun before a unit was converted. */
+  const inUnits = said => { const was = bill.lines; bill.lines = was.map(S.inUnitNow); const n = bill.lines.filter((l, i) => l !== was[i]); if (n.length && said) ui.toast(`The unit of ${[...new Set(n.map(l => S.itemOf(l).name))].join(', ')} was changed, so the quantity and price on this bill were converted.`); if (n.length) keep(); return n.length; };
+  const load = () => { let b = null; try { b = JSON.parse(sessionStorage.getItem(KEY())); } catch { /* ignore */ } bill = Object.assign(blank(), b); bill.lines = bill.lines.filter(usable).map(l => Object.assign({ uv: 0 }, l)); inUnits(); if (bill.replaces) { const o = E.data.get('invoices', bill.replaces); if (!o || o.cancelledAt) bill = blank(); } if (bill.draftId && !E.data.get('drafts', bill.draftId)) bill.draftId = bill.draftNo = ''; };
 
   /* ---------- items ---------- */
   const refOf = { product: 'productId', material: 'materialId', piece: 'pieceId' };
@@ -22,9 +24,10 @@
   const sizeOf = it => (it.kind === 'product' ? E.products.sizeOf(it.product) : it.kind === 'piece' ? [it.thickness, it.piece.size].filter(Boolean).join(', ') : '');
   const inBill = (it, except) => U.qty(U.sum(bill.lines.filter(l => l.kind === it.kind && S.idOf(l) === it.id && l.key !== except), countOf));
   /** Stock given back by the saved bill that this one replaces. */
-  const backFrom = it => { const o = bill.replaces && E.data.get('invoices', bill.replaces); return o ? U.qty(U.sum(o.lines.filter(l => S.kindOf(l) === it.kind && S.idOf(l) === it.id), l => S.soldOf(l))) : 0; };
-  const stockOf = it => U.qty(it.stock + backFrom(it));
-  const free = (it, except) => (it.kind !== 'piece' && E.settings.get('inventory').allowNegative ? Infinity : U.qty(stockOf(it) - inBill(it, except)));
+  const backFrom = it => { const o = bill.replaces && E.data.get('invoices', bill.replaces); return o ? U.fine(U.sum(o.lines.filter(l => S.kindOf(l) === it.kind && S.idOf(l) === it.id), l => S.soldOf(l) * (it.kind === 'piece' ? 1 : E.units.since(S.holder(l), l.uv)))) : 0; };
+  const stockOf = it => U.fine(it.stock + backFrom(it));
+  const free = (it, except) => (it.kind !== 'piece' && E.settings.get('inventory').allowNegative ? Infinity : U.fine(stockOf(it) - inBill(it, except)));
+  const short = (n, left, it) => E.stock.short(n, left, it.unitId);
   const fillPiece = l => { const p = E.glass.piece(l.pieceId); l.size = { w: p.w, h: p.h, u: p.u, pcs: l.pcs }; l.qty = E.glass.areaOf(l.size, p.areaUnit).total; l.dims = U.dimsText(l.size); return l; };
 
   E.views.upiLink = (amount, note) => { const b = E.settings.get('billing'); return `upi://pay?pa=${encodeURIComponent(b.upiId)}&pn=${encodeURIComponent(b.payee || E.settings.displayName())}&am=${amount.toFixed(2)}&cu=${E.settings.get('general').currencyCode}&tn=${encodeURIComponent(note)}`; };
@@ -35,15 +38,15 @@
   const mayReplace = async what => { load(); return !bill.lines.length || ui.confirm({ title: 'Replace the bill in progress?', message: `Billing already holds an unsaved bill with ${U.plural(bill.lines.length, 'item')}. ${what} removes it. Stock is not affected.`, ok: 'Replace it', danger: true }); };
   async function openDraft(id) {
     const d = E.data.get('drafts', id); if (!d || !await mayReplace('Opening the draft')) return;
-    bill = Object.assign(blank(), U.pick(d, Object.keys(blank())), { lines: d.lines.map(l => Object.assign({}, l, { key: l.key || U.uid() })), draftId: d.id, draftNo: d.no });
-    const lost = bill.lines.filter(l => !usable(l)); bill.lines = bill.lines.filter(usable); if (lost.length) ui.toast(`No longer available, so left out: ${lost.map(l => l.name).join(', ')}`, 'bad');
+    bill = Object.assign(blank(), U.pick(d, Object.keys(blank())), { lines: d.lines.map(l => Object.assign({}, l, { key: l.key || U.uid(), uv: l.uv || 0 })), draftId: d.id, draftNo: d.no });
+    const lost = bill.lines.filter(l => !usable(l)); bill.lines = bill.lines.filter(usable); if (lost.length) ui.toast(`No longer available, so left out: ${lost.map(l => l.name).join(', ')}`, 'bad'); if (inUnits(true)) bill.finalTotal = '';
     keep(); E.router.go('#/billing');
   }
   /** Puts a saved bill back on the billing screen, to correct it. Saving makes a new bill and cancels the old one in the same step. */
   E.views.changeBill = async inv => {
     if (!await mayReplace('Changing another bill')) return;
-    bill = Object.assign(blank(), { lines: inv.lines.map(l => Object.assign(U.pick(l, ['productId', 'materialId', 'pieceId', 'pcs', 'size', 'qty', 'price', 'discPct', 'dims']), { key: U.uid(), kind: S.kindOf(l) })), customerId: inv.customerId, customerName: inv.customerId || inv.customer.name !== 'Walk-in customer' ? inv.customer.name : '', customerPhone: inv.customer.phone, billDiscount: inv.totals.billDisc || '', taxMode: inv.taxOn ? 'gst' : 'none', finalTotal: inv.totals.adjust ? inv.totals.total : '', finalReason: inv.finalReason || '', mode: inv.mode, ref: inv.ref, replaces: inv.id });
-    const lost = inv.lines.filter(l => !usable(l)); bill.lines = bill.lines.filter(usable); if (lost.length) ui.toast(`No longer available, so left out: ${lost.map(l => l.name).join(', ')}`, 'bad');
+    bill = Object.assign(blank(), { lines: inv.lines.map(l => Object.assign(U.pick(l, ['productId', 'materialId', 'pieceId', 'pcs', 'size', 'qty', 'price', 'discPct', 'dims']), { key: U.uid(), kind: S.kindOf(l), uv: l.uv || 0 })), customerId: inv.customerId, customerName: inv.customerId || inv.customer.name !== 'Walk-in customer' ? inv.customer.name : '', customerPhone: inv.customer.phone, billDiscount: inv.totals.billDisc || '', taxMode: inv.taxOn ? 'gst' : 'none', finalTotal: inv.totals.adjust ? inv.totals.total : '', finalReason: inv.finalReason || '', mode: inv.mode, ref: inv.ref, replaces: inv.id });
+    const lost = inv.lines.filter(l => !usable(l)); bill.lines = bill.lines.filter(usable); if (lost.length) ui.toast(`No longer available, so left out: ${lost.map(l => l.name).join(', ')}`, 'bad'); if (inUnits(true)) bill.finalTotal = '';
     keep(); E.router.go('#/billing');
   };
   const tabs = on => { const n = E.data.count('drafts'); return [{ label: 'Bill', href: '#/billing', on: on === 0 }, { label: n ? `Drafts (${n})` : 'Drafts', href: '#/billing/drafts', on: on === 1 }]; };
@@ -167,20 +170,20 @@
       const left = free(it), have = inBill(it); last = { ref, price: it.sell };
       if (it.kind === 'product' && it.stock <= 0 && left <= 0) E.lowStock.show([{ id: it.id, name: it.name, left: it.stock, unit: it.unit }]);
       if (left <= 0) { last.problem = have ? 'All the stock is already on this bill' : 'Out of stock'; refuse(`${it.name}, ${have ? 'no more in stock' : 'out of stock'}`); ui.beep(false); drawLast(); return; }
-      const line = Object.assign({ key: U.uid(), price: it.sell, discPct: 0, dims: '' }, ref); let key = line.key;
+      const line = Object.assign({ key: U.uid(), price: it.sell, discPct: 0, dims: '', uv: it.uv }, ref); let key = line.key;
       if (areaOf(it)) {
         drawLast(); if (scanned) ui.beep(true);
         const a = await E.views.areaDialog(it.product, { title: 'Size to bill', confirm: 'Add to bill', price: it.sell, rates: editPrice, max: left === Infinity ? undefined : left }); if (!a) return;
         bill.lines.push(Object.assign(line, { qty: a.qty, price: a.price, dims: a.dims }, a.size ? { size: a.size } : {}));
       } else {
-        const ex = bill.lines.find(l => l.kind === it.kind && S.idOf(l) === it.id && !(it.kind === 'product' && l.dims)), n = it.kind === 'piece' ? Math.min(ref.pcs || 1, left) : Math.min(1, left);
+        const ex = bill.lines.find(l => l.kind === it.kind && S.idOf(l) === it.id && !(it.kind === 'product' && l.dims)), n = it.kind === 'piece' ? Math.min(ref.pcs || 1, left) : left < 1 && U.decimalsOf(left) > 3 ? U.round(left, decimalsOf(it)) : Math.min(1, left);
         if (ex) { key = ex.key; if (it.kind === 'piece') { ex.pcs += n; fillPiece(ex); } else ex.qty = U.qty(ex.qty + n); }
         else bill.lines.push(it.kind === 'piece' ? fillPiece(Object.assign(line, { pcs: n })) : Object.assign(line, { qty: n }));
         if (scanned) ui.beep(true);
       }
       changed(); drawLast(); drawCart(key);
       if (it.kind === 'material' && !scanned && !ui.dialogOpen()) { const q = $(`tr[data-key="${key}"] [data-f=qty]`, root); if (q) { q.focus(); q.select(); } }      // raw materials are rarely sold one at a time
-      if (it.kind === 'product') { const rest = U.qty(stockOf(it) - inBill(it)); if (rest <= E.stock.levelOf(it.product)) E.lowStock.show([{ id: it.id, name: it.name, left: rest, unit: it.unit }]); }
+      if (it.kind === 'product') { const rest = U.fine(stockOf(it) - inBill(it)); if (rest <= E.stock.levelOf(it.product)) E.lowStock.show([{ id: it.id, name: it.name, left: rest, unit: it.unit }]); }
     }
     /** The items on the bill changed: an amount that was agreed for the old items no longer holds. */
     function changed() { if (bill.finalTotal !== '') { bill.finalTotal = ''; final.set('final', ''); ui.toast('The final amount was cleared because the bill changed. Enter it again if it still holds.'); } keep(); }
@@ -193,7 +196,7 @@
     function drawLast() { const html = lastHtml(); $('#last', root).innerHTML = html; const cam = $('[data-scan-result]'); if (cam) { cam.innerHTML = last ? html.replace('id="lastRack"', '') : ''; cam.onclick = onAct; } }
     const step = it => (decimalsOf(it) ? 0.5 : 1), tooMuch = it => `Only ${F.qty(stockOf(it))} ${unitOf(it)} of ${it.name} in stock.`;
     function drawCart(flash) {
-      const el = $('#lines', root), cols = cfg.lineDiscount ? 7 : 6; bill.lines = bill.lines.filter(S.itemOf);
+      const el = $('#lines', root), cols = cfg.lineDiscount ? 7 : 6; bill.lines = bill.lines.filter(S.itemOf); if (inUnits(true) && bill.finalTotal !== '') changed();
       el.innerHTML = bill.lines.map(l => { const it = S.itemOf(l), name = esc(it.name), sub = [it.kind === 'product' ? sizeOf(it) : it.thickness, l.dims || it.code, l.kind === 'piece' && it.code].filter(Boolean).join(', ');
         return `<tr data-key="${l.key}" class="${l.key === flash ? 'flash' : ''}"><td class="item"><b dir="auto">${name}</b>${pillOf(it)}<small>${esc(sub)}</small></td><td>${it.rack || it.kind === 'product' ? ui.rack(it.rack) : ''}</td>
           <td><span class="qty">${areaOf(it) ? `<button type="button" class="btn sm" data-size title="Change the size">${F.qty(l.qty)}</button>` : `<button type="button" class="btn icon sm" data-less aria-label="One less">−</button><input type="text" inputmode="decimal" class="num" data-f="qty" aria-label="${l.kind === 'piece' ? 'Pieces' : 'Quantity'} of ${name}" autocomplete="off" value="${countOf(l)}"><button type="button" class="btn icon sm" data-more aria-label="One more">+</button>`} <span class="muted">${l.kind === 'piece' ? 'pcs' : esc(it.unit)}</span></span><small class="left">${[l.kind === 'piece' && `${F.qty(l.qty)} ${esc(it.unit)}`, free(it) !== Infinity && `${F.qty(Math.max(0, free(it)))} left`].filter(Boolean).join(', ')}</small></td>
@@ -207,14 +210,14 @@
       else if (b.dataset.size !== undefined) { const a = await E.views.areaDialog(it.product, { title: 'Change the size', price: l.price, rates: editPrice, size: l.size, max: left === Infinity ? undefined : left }); if (!a) return; Object.assign(l, { qty: a.qty, dims: a.dims, price: a.price }); if (a.size) l.size = a.size; else delete l.size; }
       else {
         const d = step(it), n = U.qty(countOf(l) + (b.dataset.more !== undefined ? d : -d));
-        if (n <= 0) bill.lines = bill.lines.filter(x => x !== l); else if (n > left) { ui.toast(tooMuch(it), 'bad'); return; } else if (l.kind === 'piece') { l.pcs = n; fillPiece(l); } else l.qty = n;
+        if (n <= 0) bill.lines = bill.lines.filter(x => x !== l); else if (short(n, left, it)) { ui.toast(tooMuch(it), 'bad'); return; } else if (l.kind === 'piece') { l.pcs = n; fillPiece(l); } else l.qty = n;
       }
       changed(); drawCart(); focusScan();
     });
     $('#lines', root).addEventListener('change', e => {
       const i = e.target, f = i.dataset.f; if (!f) return; const l = bill.lines.find(x => x.key === i.closest('tr').dataset.key), it = S.itemOf(l), n = U.parseNum(i.value), was = JSON.stringify(l);
       try {
-        if (f === 'qty') { const q = l.kind === 'piece' ? E.glass.readCount(i.value) : E.stock.readQty(i.value, it.unitId); if (q > free(it, l.key)) throw new E.AppError(tooMuch(it)); if (l.kind === 'piece') { l.pcs = q; fillPiece(l); } else l.qty = q; }
+        if (f === 'qty') { const q = l.kind === 'piece' ? E.glass.readCount(i.value) : E.stock.readQty(i.value, it.unitId); if (short(q, free(it, l.key), it)) throw new E.AppError(tooMuch(it)); if (l.kind === 'piece') { l.pcs = q; fillPiece(l); } else l.qty = q; }
         else if (f === 'price') { if (n === null || Number.isNaN(n) || n <= 0) throw new E.AppError('Enter a price above zero.'); if (it.mrp > 0 && n > it.mrp) throw new E.AppError(`The price cannot be above the MRP of ${F.money(it.mrp)}.`); l.price = U.money(n); }
         else { if (Number.isNaN(n) || n < 0 || n > 100) throw new E.AppError('Enter a discount between 0 and 100%.'); if (n > +cfg.maxDiscount && !can('billing.discountOverride')) throw new E.AppError(`The discount limit is ${cfg.maxDiscount}%.`); l.discPct = n || 0; }
       } catch (err) { if (!(err instanceof E.AppError)) throw err; ui.toast(err.message, 'bad'); }

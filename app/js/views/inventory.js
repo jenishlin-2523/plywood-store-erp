@@ -23,7 +23,7 @@
       return { qty: E.glass.areaOf(s, A.areaUnit, A.decimals).total, dims: U.dimsText(s), size: s };
     };
     const say = () => {
-      const a = read(false), r = rate(), over = a && max !== undefined && a.qty > max ? `Only ${F.qty(max)} ${A.unitName} in stock.` : '';
+      const a = read(false), r = rate(), over = a && max !== undefined && E.stock.short(a.qty, max, product.unitId) ? `Only ${F.qty(max)} ${A.unitName} in stock.` : '';
       out.className = `note ${over ? 'bad' : ''}`;
       if (!a || !(a.qty > 0)) { out.textContent = 'Enter width, height and pieces, or type the area.'; return; }
       const money = r > 0 ? r : 0, list = a.size ? E.glass.steps(a.size, { areaUnit: A.areaUnit, decimals: A.decimals, unitName: A.unitName, price: money }) : [`${F.qty(a.qty)} ${A.unitName}${money ? ` x ${F.money(money)} = ${F.money(a.qty * money)}` : ''}`];
@@ -35,7 +35,7 @@
     if (rates) form.input('rate').addEventListener('input', () => say());
     const body = ui.node('<div style="display:grid;gap:12px"></div>'), out = ui.node('<div class="note" aria-live="polite"></div>'); body.append(ui.node(`<p dir="auto"><b>${esc(product.name)}</b>${E.products.sizeOf(product) ? ` <span class="muted">${esc(E.products.sizeOf(product))}</span>` : ''}</p>`), form.el, out); say();
     let res = null; return ui.dialog({ title, body, form, saveLabel: confirm, discardLabel: 'Cancel', width: 620, onSave: async () => {
-      res = read(true); if (!(res.qty > 0)) throw new E.AppError('This size is too small to work out an area.'); if (max !== undefined && res.qty > max) throw new E.AppError(`Only ${F.qty(max)} ${A.unitName} in stock.`);
+      res = read(true); if (!(res.qty > 0)) throw new E.AppError('This size is too small to work out an area.'); if (max !== undefined && E.stock.short(res.qty, max, product.unitId)) throw new E.AppError(`Only ${F.qty(max)} ${A.unitName} in stock.`);
       if (rates) { const r = rate(); if (r === null || Number.isNaN(r) || r <= 0) throw new E.AppError('Enter a rate above zero.', { rate: 'Enter a rate above zero.' }); if (product.mrp > 0 && r > product.mrp + 0.005) throw new E.AppError(`The rate cannot be above the MRP of ${F.money(product.mrp)}.`, { rate: `The MRP is ${F.money(product.mrp)}.` }); res.price = U.money(r); } else res.price = price;
     } }).then(ok => (ok ? res : null));
   };
@@ -48,21 +48,21 @@
       facts.innerHTML = p ? `${ui.rack(p.rack)} &nbsp; In stock: <b>${F.qty(p.quantity)} ${esc(p.unit)}</b>` : 'Choose a product to see its rack and stock.';
       const u = p && E.data.get('units', p.unitId); if (u && u.area && ['receive', 'defect', 'adjust'].includes(kind)) { const b = ui.node('<button type="button" class="btn sm" style="margin-inline-start:10px">Work out from size</button>'); b.onclick = async () => { const a = await E.views.areaDialog(p); if (a) { form.set('qty', a.qty); if (a.dims && kind !== 'adjust') form.set('note', U.clean(`${form.get('note')} ${a.dims}`)); } }; facts.append(b); }
     };
-    const product = { name: 'product', label: 'Product', type: 'combo', strict: true, required: true, span: 2, value: productId || '', minWidth: 420, placeholder: 'Type a name or code', options: () => E.products.list().map(x => ({ value: x.id, label: x.name, hint: [E.products.sizeOf(x), x.rack && `Rack ${x.rack}`, `${F.qty(x.quantity)} ${x.unit}`].filter(Boolean).join(', '), search: E.products.searchText(x) })), onChange: v => { p = v ? E.products.get(v) : null; draw(); if (kind === 'level' && p) form.set('qty', (E.data.get('stockLevels', p.id) || { min: '' }).min); } };
+    const product = { name: 'product', label: 'Product', type: 'combo', strict: true, required: true, span: 2, value: productId || '', minWidth: 420, placeholder: 'Type a name or code', options: () => E.products.list().map(x => ({ value: x.id, label: x.name, hint: [E.products.sizeOf(x), x.rack && `Rack ${x.rack}`, `${F.qty(x.quantity)} ${x.unit}`].filter(Boolean).join(', '), search: E.products.searchText(x) })), onChange: v => { p = v ? E.products.get(v) : null; draw(); if (kind === 'level' && p) form.set('qty', ownLevel(p.id)); } }, ownLevel = id => { const l = E.data.get('stockLevels', id); return l ? U.qty(l.min) : ''; };
     const costly = can('products.costEdit');
     const form = ui.form({
       receive: [product, { name: 'qty', label: 'Quantity received', type: 'num', required: true }, { name: 'rate', label: 'Purchase price per unit', type: 'num', disabled: !costly, hint: 'Optional' }, costly && { name: 'updateCost', label: 'Save this as the Purchase price in the Product Master', type: 'check', value: E.settings.get('inventory').updateCostOnReceipt, span: 2 }, { name: 'note', label: 'Note', span: 2, hint: 'Where it came from. For a supplier bill, use Purchases > Receive goods instead.' }],
       defect: [product, { name: 'qty', label: 'Defective quantity', type: 'num', required: true, hint: 'This is taken out of stock' }, { name: 'note', label: 'What is wrong', type: 'combo', options: ['Damaged', 'Broken', 'Scratched', 'Manufacturing defect'], hint: 'Optional' }],
       adjust: [product, { name: 'qty', label: 'Counted quantity', type: 'num', required: true, hint: 'What is actually on the rack now' }, { name: 'reason', label: 'Reason', type: 'combo', options: () => E.settings.get('inventory').reasons }, { name: 'note', label: 'Note', span: 2 }],
       transfer: [product, { name: 'rack', label: 'New rack', type: 'combo', required: true, options: () => E.products.racks(), newLabel: t => `Use rack ${t}` }, { name: 'note', label: 'Note' }],
-      level: [product, { name: 'qty', label: 'Warn at or below', type: 'num', value: productId ? (E.data.get('stockLevels', productId) || { min: '' }).min : '', hint: `Leave blank for the default, ${F.qty(E.settings.get('inventory').lowStock)}` }],
+      level: [product, { name: 'qty', label: 'Warn at or below', type: 'num', value: productId ? ownLevel(productId) : '', hint: `Leave blank for the default, ${F.qty(p ? E.stock.defaultLevel(p) : E.settings.get('inventory').lowStock)}` }],
     }[kind]);
     const body = ui.node('<div style="display:grid;gap:12px"></div>'); body.append(facts, form.el); draw();
     const ok = await ui.dialog({ title: ACTIONS[kind][0], body, form, ready: el => { if (productId) setTimeout(() => $(`[data-field="${kind === 'transfer' ? 'rack' : 'qty'}"] input`, el).focus()); }, onSave: async () => {
-      const d = form.read(); if (!d.product) throw new E.AppError('Choose a product.', { product: 'Choose a product from the list.' });
-      if (kind === 'receive') await E.stock.receive({ productId: d.product, qty: d.qty, rate: d.rate, note: d.note, updateCost: !!d.updateCost });
-      if (kind === 'defect') await E.stock.defect({ productId: d.product, qty: d.qty, note: d.note });
-      if (kind === 'adjust') await E.stock.adjust({ productId: d.product, actual: d.qty, reason: d.reason, note: d.note });
+      const d = form.read(), uv = p ? E.units.turn(p) : undefined; if (!d.product) throw new E.AppError('Choose a product.', { product: 'Choose a product from the list.' });
+      if (kind === 'receive') await E.stock.receive({ productId: d.product, qty: d.qty, rate: d.rate, note: d.note, updateCost: !!d.updateCost, uv });
+      if (kind === 'defect') await E.stock.defect({ productId: d.product, qty: d.qty, note: d.note, uv });
+      if (kind === 'adjust') await E.stock.adjust({ productId: d.product, actual: d.qty, reason: d.reason, note: d.note, uv });
       if (kind === 'transfer') await E.stock.transfer({ productIds: [d.product], toRack: d.rack, note: d.note });
       if (kind === 'level') await E.stock.setLevel(d.product, d.qty);
     } });

@@ -5,7 +5,8 @@
   E.OPS = {
     auth: ['saveUser', 'changeOwnPassword', 'saveRole', 'removeRole'],
     settings: ['save', 'saveCompany', 'saveNumbering'],
-    masters: ['save', 'setActive', 'convertArea'],
+    masters: ['save', 'setActive'],
+    units: ['convert'],
     products: ['create', 'update', 'remove'],
     importer: ['commit'],
     tax: ['saveRates'],
@@ -16,7 +17,7 @@
     sales: ['createInvoice', 'cancelInvoice', 'createReturn', 'saveDraft', 'removeDraft'],
     purchases: ['saveOrder', 'endOrder', 'createReceipt', 'createReturn'],
     payments: ['record'],
-    production: ['saveMaterial', 'moveMaterial', 'saveBom', 'plan', 'allocate', 'start', 'complete', 'cancel'],
+    production: ['saveMaterial', 'moveMaterial', 'setMaterialActive', 'removeMaterial', 'saveBom', 'plan', 'allocate', 'start', 'complete', 'cancel'],
     rough: ['setPassword', 'unlock', 'lock', 'save', 'remove'],
     archive: ['run', 'bringBack'],
     backup: ['create', 'restore', 'erase', 'clearRecords'],

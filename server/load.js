@@ -5,7 +5,7 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const { Store } = require('./store.js');
 
 const APP = path.resolve(__dirname, '..', 'app');
-const FILES = ['core/util', 'core/fmt', 'data/schema', 'domain/permissions', 'domain/settings', 'domain/audit', 'domain/auth', 'domain/masters', 'domain/stock', 'domain/barcodes', 'domain/products', 'domain/importer', 'domain/tax', 'domain/parties', 'domain/glass',
+const FILES = ['core/util', 'core/fmt', 'data/schema', 'domain/permissions', 'domain/settings', 'domain/audit', 'domain/auth', 'domain/masters', 'domain/units', 'domain/stock', 'domain/barcodes', 'domain/products', 'domain/importer', 'domain/tax', 'domain/parties', 'domain/glass',
   'domain/sales', 'domain/purchases', 'domain/production', 'domain/rough', 'domain/archive', 'domain/reports', 'domain/backup', 'domain/migrate', 'domain/ops'];
 
 function load(file) {

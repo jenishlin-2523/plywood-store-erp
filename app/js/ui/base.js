@@ -33,12 +33,26 @@
     camera: '<path d="M4 8h4l1.500-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.500"/>',
     glass: '<path d="M4 4h16v16H4zM4 14h9M13 4v16M13 9h7"/>',
     rough: '<path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/>',
+    eye: '<path d="M2.500 12c2-4 5.500-6.500 9.500-6.500s7.500 2.500 9.500 6.500c-2 4-5.500 6.500-9.500 6.500s-7.500-2.500-9.500-6.500z"/><circle cx="12" cy="12" r="3"/>',
+    pencil: '<path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
     archive: '<path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4"/>',
   };
   ui.icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
   ui.pill = ([text, tone]) => `<span class="pill ${tone || ''}">${esc(text)}</span>`;
   ui.rack = r => (r ? `<span class="rack" title="Staff only. Not printed on customer bills.">Rack <b>${esc(r)}</b></span>` : '<span class="rack none">No rack</span>');
   ui.stockPill = p => ui.pill({ ok: ['In stock', 'ok'], low: ['Low', 'warn'], out: ['Out of stock', 'bad'] }[E.stock.statusOf(p)]);
+
+  /* ---------- tooltips ---------- */
+  /** Small icon button. Its name shows as a tooltip for the mouse and the keyboard, and is read out to screen readers. */
+  ui.iconButton = (icon, label, attr, tone = '') => `<button type="button" class="btn icon sm ${tone}" data-hint="${esc(label)}" aria-label="${esc(label)}" ${attr}>${ui.icon(icon)}</button>`;
+  let hint = null; const hideHint = () => { if (hint) hint.remove(); hint = null; };
+  const showHint = e => {
+    const t = e.target.closest && e.target.closest('[data-hint]'); hideHint(); if (!t || (e.type === 'focusin' && !t.matches(':focus-visible'))) return;
+    hint = ui.node('<div class="tip"></div>'); hint.textContent = t.dataset.hint; document.body.append(hint); const r = t.getBoundingClientRect(), up = r.top - hint.offsetHeight - 6;
+    hint.style.left = `${Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, r.left + r.width / 2 - hint.offsetWidth / 2))}px`; hint.style.top = `${up > 6 ? up : r.bottom + 6}px`;
+  };
+  for (const n of ['mouseover', 'focusin']) document.addEventListener(n, showHint); for (const n of ['focusout', 'click', 'scroll', 'keydown']) document.addEventListener(n, hideHint, true); addEventListener('hashchange', hideHint);
 
   /* ---------- messages ---------- */
   let timer;
@@ -84,7 +98,7 @@
       if (e.key === 'Tab') trap(e, el);
     });
     if (ready) ready(el, close);
-    const first = $('.dialog-body input:not([disabled]),.dialog-body textarea', el) || $('header .btn:last-child', el);
+    const first = [...el.querySelectorAll('.dialog-body input:not([disabled]),.dialog-body textarea')].find(x => !x.closest('.pager')) || $('header .btn:last-child', el);
     first.focus(); if (first.select) first.select();
   });
   ui.confirm = ({ title, message, ok = 'Continue', cancel = 'Go back', danger = false, typed }) => new Promise(resolve => {

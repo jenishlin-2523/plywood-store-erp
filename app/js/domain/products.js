@@ -61,7 +61,9 @@
     v.code = String(d.code ?? '').trim(); v.measurement = U.measure(kept('measurement')); v.thickness = thick.text; v.thickMm = thick.mm;
     v.notes = String(kept('notes') ?? '').trim(); v.barcodes = E.barcodes.read(kept('barcode')); v.barcode = v.barcodes.join(', ');
     if (v.notes.length > 2000) e.notes = 'Notes can have up to 2,000 characters.';
-    const sell = U.parseNum(kept('sellingPrice')); v.sellingPrice = sell === null ? null : U.money(sell);
+    /* Numbers are shown rounded. One that comes back as it was shown keeps its exact value. */
+    const exact = (k, n, round) => (old && old[k] > 0 && n === round(old[k]) ? old[k] : round(n));
+    const sell = U.parseNum(kept('sellingPrice')); v.sellingPrice = sell === null ? null : exact('sellingPrice', sell, U.money);
     if (Number.isNaN(sell)) e.sellingPrice = 'Selling price must be a number.'; else if (sell < 0) e.sellingPrice = 'Selling price cannot be negative.';
     if (!old && FIELDS.every(f => !U.clean(d[f.key]))) e.name = 'Fill in at least one field.';
     if (!v.rack && s.needRack) e.rack = 'Enter the rack number.';
@@ -73,14 +75,14 @@
       if (n === null) v[k] = 0;
       else if (Number.isNaN(n)) e[k] = `${label} must be a number.`;
       else if (n < 0 && !same) e[k] = `${label} cannot be negative.`;
-      else v[k] = k === 'quantity' ? U.qty(n) : U.money(n);
+      else v[k] = exact(k, n, k === 'quantity' ? U.qty : U.money);
     }
     if (!e.sellingPrice && !e.mrp && v.sellingPrice && v.mrp > 0 && v.sellingPrice > v.mrp && !(old && old.sellingPrice === v.sellingPrice && old.mrp === v.mrp)) e.sellingPrice = `Selling price cannot be above the MRP of ${E.fmt.money(v.mrp)}.`;
     const clash = E.barcodes.problem(v.barcodes, old ? old.id : ''); if (clash) e.barcode = clash;
     else if (!E.auth.can('barcodes.manage') && v.barcode !== (old ? old.barcode : '')) e.barcode = 'Your role cannot change barcodes.';
     const owner = !e.code && v.code && !d.sameCode && E.data.get('barcodes', U.codeKey(v.code)); if (owner && (!old || owner.itemId !== old.id)) e.code = 'This is already the barcode of another item.';
     const u = E.masters.byName('units', v.unit);
-    if (u && !e.quantity && U.decimalsOf(v.quantity) > u.decimals) e.quantity = u.decimals ? `${u.name} allows up to ${u.decimals} decimal places.` : `${u.name} must be a whole number.`;
+    if (u && !e.quantity && U.decimalsOf(v.quantity) > u.decimals && !(old && v.quantity === old.quantity && old.unitId === u.id)) e.quantity = u.decimals ? `${u.name} allows up to ${u.decimals} decimal places.` : `${u.name} must be a whole number.`;
     for (const [kind, key] of [['categories', 'category'], ['brands', 'brand'], ['units', 'unit']]) {
       const m = v[key] && E.masters.byName(kind, v[key]);
       if (v[key] && !m && !E.auth.can('masters.edit')) e[key] = `“${v[key]}” is not in the list. Choose an existing one.`;
@@ -121,28 +123,34 @@
    * `baseQuantity` is the quantity the form opened with. If the user did not change it, sales made
    * meanwhile in another tab are left alone. `baseRev` is the revision it opened with: if someone else saved the product since
    * then, nothing is overwritten.
+   * With `d.convert`, a change from square feet to square metres (or back) converts the quantity and prices. The numbers in `d`
+   * are then already in the new unit.
    */
   async function update(id, d, { reason, baseQuantity, baseRev } = {}) {
     E.auth.need('products.edit');
-    const old = get(id);
-    if (!old || old.deletedAt) throw new E.AppError('This product no longer exists.');
+    const was = get(id);
+    if (!was || was.deletedAt) throw new E.AppError('This product no longer exists.');
+    const from = E.data.get('units', was.unitId), to = E.masters.byName('units', d.unit), swap = E.units.opposite(from, to), turn = swap && !!d.convert, base = baseQuantity ?? was.quantity;
+    const old = Object.assign({}, was, { quantity: base }, turn ? Object.assign(E.units.after('products', Object.assign({}, was, { quantity: base }), E.units.factor(from, to)), { unitId: to.id }) : {});
     if (d.purchasePrice === undefined) d = Object.assign({}, d, { purchasePrice: old.purchasePrice });      // the form does not show it to this user
-    const { values: v, errors } = check(d, baseQuantity === undefined ? old : Object.assign({}, old, { quantity: baseQuantity }));
-    const qtyChanged = !errors.quantity && v.quantity !== (baseQuantity ?? old.quantity);
+    const { values: v, errors } = check(d, old);
+    const qtyChanged = !errors.quantity && v.quantity !== old.quantity;
+    if (swap && !turn && !errors.unit && was.quantity !== 0 && !E.auth.can('inventory.adjust')) errors.unit = `Without converting, ${E.fmt.qty(was.quantity)} ${from.name} would become ${E.fmt.qty(was.quantity)} ${to.name}. Your role cannot change stock quantities.`;
     if (qtyChanged) {
       if (!E.auth.can('inventory.adjust')) errors.quantity = 'Your role cannot change stock quantities.';
     }
     if (!errors.purchasePrice && v.purchasePrice !== old.purchasePrice && !E.auth.can('products.costEdit')) errors.purchasePrice = 'Your role cannot change the purchase price.';
     if (Object.keys(errors).length) throw new E.AppError('Check the highlighted fields.', errors);
-    return E.run(['products', 'moves', 'categories', 'brands', 'units', 'barcodes'], async t => {
-      const cur = await t.get('products', id); E.sameRev(cur, baseRev, 'product');
+    return E.run([...new Set(['products', 'moves', 'categories', 'brands', 'units', 'barcodes', ...(turn ? E.units.STORES : [])])], async t => {
+      let cur = await t.get('products', id); const before = cur.quantity; E.sameRev(cur, baseRev, 'product');
+      if (turn) { cur = await E.units.changeItem(t, 'products', id, from, to); await E.units.changeOpen(t, new Set([id]), new Set(), from, to); }
       const rec = Object.assign({}, cur, { rev: (cur.rev || 0) + 1, categoryId: await E.masters.ensure(t, 'categories', v.category), brandId: await E.masters.ensure(t, 'brands', v.brand), name: v.name, unitId: await E.masters.ensure(t, 'units', v.unit),
         rack: v.rack, purchasePrice: v.purchasePrice, mrp: v.mrp, sellingPrice: v.sellingPrice, measurement: v.measurement, thickness: v.thickness, thickMm: v.thickMm, notes: v.notes, updatedAt: U.now(), updatedBy: E.auth.user().name });
       setCode(rec, await codeFor(t, v.code));
       await t.put('products', rec); if (v.barcode !== old.barcode) await E.barcodes.write(t, 'products', id, v.barcodes);
-      const to = Object.assign({}, v, { code: rec.code, quantity: qtyChanged ? v.quantity : cur.quantity });
-      const changes = E.audit.diff(Object.assign({}, old, { name: ownName(old), quantity: cur.quantity }), to, FIELDS.map(f => f.key));
-      if (qtyChanged && v.quantity !== cur.quantity) await E.stock.apply(t, { itemId: id, delta: U.qty(v.quantity - cur.quantity), type: 'ADJUST', note: reason || '' });
+      const now = Object.assign({}, v, { code: rec.code, quantity: qtyChanged ? v.quantity : cur.quantity });
+      const changes = E.audit.diff(Object.assign({}, was, { name: ownName(was), quantity: before }), now, FIELDS.map(f => f.key));
+      if (qtyChanged && v.quantity !== cur.quantity) await E.stock.apply(t, { itemId: id, delta: U.fine(v.quantity - cur.quantity), type: 'ADJUST', note: reason || '' });
       if (changes.length) await E.audit.write(t, 'Product changed', 'Product', `${titleOf(v)}${rec.code ? ` (${rec.code})` : ''}`, { entityId: id, changes });
       return rec;
     });
@@ -160,7 +168,7 @@
       if (p.quantity !== 0) rec = await E.stock.apply(t, { itemId: id, delta: -p.quantity, type: 'ADJUST', note: 'Product deleted' });
       rec = Object.assign({}, rec, { deletedAt: U.now() }); delete rec.codeKey;      // a scan no longer finds it
       await t.put('products', rec); await t.remove('stockLevels', id); await E.barcodes.write(t, 'products', id, []);
-      await E.audit.write(t, 'Product deleted', 'Product', `${withNames(p).name}${p.code ? ` (${p.code})` : ''}, ${p.quantity} in stock`, { entityId: id });
+      await E.audit.write(t, 'Product deleted', 'Product', `${withNames(p).name}${p.code ? ` (${p.code})` : ''}, ${U.qty(p.quantity)} in stock`, { entityId: id });
     });
   }
 

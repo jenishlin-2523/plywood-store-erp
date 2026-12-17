@@ -47,9 +47,9 @@ async function main() {
 
 /** Compares what is on record with the history that led to it. */
 function check(E) {
-  const bad = [], sum = (store, id) => E.util.qty(E.util.sum(E.data.list(store).filter(m => m.itemId === id), m => m.qty));
-  for (const p of E.data.list('products')) { const s = sum('moves', p.id); if (s !== p.quantity) bad.push(`Stock of ${p.name || p.code || p.id} is ${p.quantity}, but its movements add up to ${s}.`); }
-  for (const m of E.data.list('materials')) { const s = sum('materialMoves', m.id); if (s !== m.quantity) bad.push(`Stock of raw material ${m.name} is ${m.quantity}, but its movements add up to ${s}.`); }
+  const bad = [], sum = (store, id) => E.util.fine(E.util.sum(E.data.list(store).filter(m => m.itemId === id), m => m.qty)), off = (a, b) => Math.abs(a - b) > 1e-6;      // converted quantities have 8 decimals
+  for (const p of E.data.list('products')) { const s = sum('moves', p.id); if (off(s, p.quantity)) bad.push(`Stock of ${p.name || p.code || p.id} is ${p.quantity}, but its movements add up to ${s}.`); }
+  for (const m of E.data.list('materials')) { const s = sum('materialMoves', m.id); if (off(s, m.quantity)) bad.push(`Stock of raw material ${m.name} is ${m.quantity}, but its movements add up to ${s}.`); }
   for (const p of E.data.list('pieces')) { const s = sum('pieceMoves', p.id); if (s !== p.qty) bad.push(`Count of glass piece ${p.no} is ${p.qty}, but its movements add up to ${s}.`); }
   return bad;
 }

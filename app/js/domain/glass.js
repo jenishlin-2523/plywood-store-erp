@@ -8,7 +8,7 @@
 'use strict';
 (function (E) {
   const U = E.util, EPS = 1e-6;
-  const FEET = { ft: 1, in: 1 / 12, mm: 1 / 304.8, cm: 1 / 30.48, m: 3.28084 };      // feet in one of each unit
+  const FEET = { ft: 1, in: 1 / 12, mm: 1 / 304.8, cm: 1 / 30.48, m: 1 / 0.3048 };      // feet in one of each unit
   const UNITS = [['in', 'Inches'], ['ft', 'Feet'], ['mm', 'mm'], ['cm', 'cm'], ['m', 'Metres']];
   const KINDS = { cut: ['Cut to size', 'info'], leftover: ['Reusable leftover', 'ok'] };
   const MOVES = { MADE: 'Made by cutting', ADDED: 'Added by hand', CUT: 'Cut again', SALE: 'Sold', SALE_RETURN: 'Returned by customer', SALE_CANCEL: 'Bill cancelled', WASTE: 'Thrown away', CUT_CANCEL: 'Cutting cancelled', OFFCUT: 'Waste from cutting' };
@@ -16,7 +16,7 @@
 
   /* ---------- area ---------- */
   const sqft = (w, h, u) => w * FEET[u] * h * FEET[u];
-  const inUnit = (ft2, areaUnit) => (areaUnit === 'sqm' ? ft2 / E.masters.SQM : ft2);
+  const inUnit = (ft2, areaUnit) => E.units.area(ft2, 'sqft', areaUnit === 'sqm' ? 'sqm' : 'sqft');
   /** A side as it is billed: as measured, or up to the next 1, 2, 3 or 6 inches when Settings say so. */
   function billedSide(n, u) { const r = +cfg().roundSide || 0; if (!r) return n; const inch = n * FEET[u] * 12; return Math.ceil(inch / r - EPS) * r / 12 / FEET[u]; }
   /**
@@ -184,7 +184,7 @@
       for (const x of j.pieces) outP.push(await made(x, 'cut'));
       for (const x of left) outL.push(Object.assign(x.keep ? await made(x, 'leftover') : { w: x.w, h: x.h, qty: x.qty, note: '' }, { keep: x.keep }));
       if (waste > 0) await t.put('pieceMoves', { id: U.uid(), at: U.now(), seq: ++seq, itemId: id, no: '', cls: 'waste', productId: base.productId, name: base.name, thickness: base.thickness || '', type: 'OFFCUT', qty: 0, before: 0, after: 0, area: waste, areaUnit: A.areaUnit, refNo: no, refId: id, note: '', by: who() });
-      const rec = { id, no, at: U.now(), date: U.isoDate(), status: 'done', source: from ? { kind: 'piece', id: from.id, no: from.no } : { kind: 'product', id: p.id, no: '' }, productId: base.productId, name: base.name, thickness: base.thickness || '', u: j.u, sheet: { w: j.w, h: j.h }, n: j.n, took, areaUnit: A.areaUnit, unitName: A.unitName,
+      const rec = { id, no, at: U.now(), date: U.isoDate(), status: 'done', source: from ? { kind: 'piece', id: from.id, no: from.no } : { kind: 'product', id: p.id, no: '' }, productId: base.productId, name: base.name, thickness: base.thickness || '', u: j.u, sheet: { w: j.w, h: j.h }, n: j.n, took, areaUnit: A.areaUnit, unitName: A.unitName, ...(from ? {} : E.units.mark(p)),
         area: { sheet: U.round(sheet * j.n, 3), used: U.round(used, 3), free: U.round(free, 3), kept: U.round(kept, 3), waste }, pieces: outP, left: outL, plan: j.sheets, note: U.clean(d.note), by: who() };
       await t.put('cuts', rec);
       await E.audit.write(t, 'Glass cut', 'Glass cutting', `${no}, ${base.name}, ${from ? `leftover ${from.no}` : U.plural(j.n, 'sheet')}, ${U.plural(U.sum(outP, x => x.qty), 'piece')}, ${U.plural(U.sum(keep, x => x.qty), 'leftover')} kept, waste ${E.fmt.qty(waste)} ${A.unitName}`, { entityId: id });
@@ -202,7 +202,7 @@
         await move(t, Object.assign({ pieceId: p.id, delta: -p.qty, type: 'CUT_CANCEL' }, ref));
       }
       for (const m of (await t.all('pieceMoves')).filter(x => x.refId === id && x.cls === 'waste')) await t.put('pieceMoves', Object.assign({}, m, { area: 0, note: 'Cutting cancelled' }));
-      if (c.source.kind === 'piece') await move(t, Object.assign({ pieceId: c.source.id, delta: c.n, type: 'CUT_CANCEL' }, ref)); else await E.stock.apply(t, Object.assign({ itemId: c.source.id, delta: c.took, type: 'CUT_CANCEL' }, ref));
+      if (c.source.kind === 'piece') await move(t, Object.assign({ pieceId: c.source.id, delta: c.n, type: 'CUT_CANCEL' }, ref)); else await E.stock.apply(t, Object.assign({ itemId: c.source.id, delta: U.fine(c.took * E.units.since(await t.get('products', c.source.id), c.uv)), type: 'CUT_CANCEL' }, ref));
       await t.put('cuts', Object.assign({}, c, { status: 'cancelled', cancelledAt: U.now(), cancelledBy: who(), cancelReason: U.clean(reason) }));
       await E.audit.write(t, 'Cutting cancelled', 'Glass cutting', `${c.no}, ${c.name}${U.clean(reason) ? `. ${U.clean(reason)}` : ''}`, { entityId: id });
     });

@@ -25,7 +25,7 @@
     };
     const total = () => {
       const q = E.purchases.quote(lines, supplier(), charges), t = q.totals;
-      ui.$$('tr[data-i]', body).forEach((tr, i) => { $('[data-amt]', tr).textContent = F.amount(q.lines[i].taxable); if (fixed) tr.classList.toggle('over', U.parseNum(lines[i].qty) > lines[i].left); });
+      ui.$$('tr[data-i]', body).forEach((tr, i) => { $('[data-amt]', tr).textContent = F.amount(q.lines[i].taxable); if (fixed) tr.classList.toggle('over', E.stock.short(U.parseNum(lines[i].qty), lines[i].left, (E.data.get('products', lines[i].productId) || {}).unitId)); });
       $('.totals', el).innerHTML = `${t.charges ? `<div><dt>Goods</dt><dd>${F.money(t.goods)}</dd></div>${q.charges.map(c => `<div><dt>${esc(c.name)}</dt><dd>${F.money(c.taxable)}</dd></div>`).join('')}` : ''}${t.tax ? `<div><dt>Taxable</dt><dd>${F.money(t.taxable)}</dd></div>${q.interState ? `<div><dt>IGST</dt><dd>${F.money(t.igst)}</dd></div>` : `<div><dt>CGST</dt><dd>${F.money(t.cgst)}</dd></div><div><dt>SGST</dt><dd>${F.money(t.sgst)}</dd></div>`}` : ''}<div class="strong"><dt>Total</dt><dd id="docTotal">${F.money(t.total)}</dd></div>`;
     };
     const draw = focus => {
@@ -36,7 +36,7 @@
         if (!fixed) ui.fill(tr, { p: E.views.productPicker({ label: 'Product', value: l.productId || '', onChange: v => {
           const x = v && E.products.get(v), same = lines.findIndex((o, j) => j !== i && o.productId === v);
           if (x && same >= 0) { ui.toast(`${x.name} is already on line ${same + 1}. Change its quantity there.`, 'bad'); l.productId = ''; draw(i); return; }
-          l.productId = v; if (x) { l.price = x.purchasePrice || ''; l.taxRate = E.tax.rateFor(x); } if (onChange) onChange(); draw(); const q = $(`tr[data-i="${i}"] [data-f=qty]`, body); if (q && v) { q.focus(); q.select(); }
+          l.productId = v; delete l.was; if (x) { l.uv = E.units.turn(x); l.price = U.money(x.purchasePrice) || ''; l.taxRate = E.tax.rateFor(x); } if (onChange) onChange(); draw(); const q = $(`tr[data-i="${i}"] [data-f=qty]`, body); if (q && v) { q.focus(); q.select(); }
         } }) });
         if (taxOn()) ui.fill(tr, { t: ui.combo({ label: 'GST rate', strict: true, clear: false, value: +l.taxRate || 0, options: rateOpts(), onChange: v => { l.taxRate = v; total(); if (onChange) onChange(); } }) });
         body.append(tr);
@@ -49,6 +49,8 @@
     el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.f === 'price' && !fixed && +e.target.closest('tr').dataset.i === lines.length - 1) { e.preventDefault(); add(); } });
     draw(); drawCharges(); return { el, draw, total };
   }
+  /** A saved line as the form shows it: rounded, and knowing the unit it is in. An untouched number keeps its exact value when saved. */
+  const formLine = l => ({ productId: l.productId, qty: U.qty(l.qty), price: U.money(l.price), taxRate: l.taxRate, was: U.pick(l, ['qty', 'price']), uv: E.units.turn(E.data.get('products', l.productId)) });
   const supplierField = (value, onChange, disabled) => ({ name: 'supplier', label: 'Supplier', type: 'combo', strict: true, value, disabled, placeholder: 'Type a supplier name', options: () => E.parties.active('suppliers').map(s => ({ value: s.id, label: s.name, hint: s.phone })), onChange, hint: E.parties.active('suppliers').length ? '' : 'No suppliers yet. You can add them under Suppliers.' });
 
   /* ---------- orders ---------- */
@@ -74,7 +76,7 @@
 
   function orderForm(root, old, supplierId = '') {
     const back = old ? `#/purchases/orders/${old.id}` : '#/purchases/orders';
-    const lines = old ? old.lines.map(l => U.pick(l, ['productId', 'qty', 'price', 'taxRate'])) : [{ productId: '', qty: '', price: '', taxRate: 0 }], charges = old ? (old.charges || []).map(c => U.pick(c, ['name', 'amount', 'taxRate'])) : [];
+    const lines = old ? old.lines.map(formLine) : [{ productId: '', qty: '', price: '', taxRate: 0 }], charges = old ? (old.charges || []).map(c => U.pick(c, ['name', 'amount', 'taxRate'])) : [];
     const form = ui.form([supplierField(old ? old.supplierId : supplierId, () => ed.total()), { name: 'date', label: 'Order date', type: 'date', value: old ? old.date : U.isoDate(), max: U.isoDate() }, { name: 'expected', label: 'Expected by', type: 'date', value: old ? old.expected : '' }, { name: 'ref', label: 'Supplier reference', value: old && old.ref, hint: 'Quotation or invoice number' }, { name: 'note', label: 'Note to supplier', type: 'area', rows: 2, value: old && old.note, span: 2 }], { cols: 3 });
     const ed = lineEditor({ lines, charges, supplier: () => E.data.get('suppliers', form.get('supplier')), onChange: () => form.touch() });
     const save = (b, place) => ui.run(async () => { const d = form.read(); if (d.expected === 'invalid') throw new E.AppError('Enter a valid expected date.', { expected: 'Enter a valid date.' }); const o = await E.purchases.saveOrder(old && old.id, Object.assign(d, { supplierId: d.supplier, lines, charges, baseRev: old ? old.rev || 0 : undefined }), { place }); form.clean(); ui.toast(`${o.no} saved${place ? '' : ' as a draft'}`, 'ok'); E.router.go(`#/purchases/orders/${o.id}`); }, { form, button: b });
@@ -89,8 +91,8 @@
     const end = async () => { if (await ui.confirm({ title: part ? `Close ${o.no}?` : `Cancel ${o.no}?`, message: part ? 'The goods not yet received will no longer be expected. What you already received stays in stock.' : 'The order will be marked as cancelled. Stock is not affected.', ok: part ? 'Close order' : 'Cancel order', danger: true })) ui.run(async () => { await E.purchases.endOrder(id); ui.toast(part ? 'Order closed' : 'Order cancelled', 'ok'); E.router.refresh(); }); };
     E.page({ title: o.no, sub: `${o.supplier.name}, ${F.date(o.date)}`, back: '#/purchases/orders', refresh: () => E.router.refresh(), actions: [can('purchases.order') && ['draft', 'open', 'part'].includes(o.status) && { id: 'end', label: part ? 'Close order' : 'Cancel order', danger: true, onClick: end }, can('purchases.order') && ['draft', 'open'].includes(o.status) && { id: 'edit', label: 'Edit', href: `#/purchases/orders/${id}/edit` }, can('purchases.receive') && live && { id: 'receive', label: 'Receive goods', href: `#/purchases/receipts/new/${id}` }, ...paperActions(paper)] });
     const grns = E.purchases.receipts().filter(g => g.poId === id);
-    root.append(ui.node(`<section class="panel"><div class="pad">${ui.facts([['Status', ui.pill(E.purchases.PO_STATUS[o.status]), true], ['Total', F.money(o.totals.total)], ['Expected by', F.date(o.expected)], ['Supplier reference', o.ref], ['Items fully received', `${o.lines.filter(l => l.received >= l.qty).length} of ${o.lines.length}`], ['Receipts', grns.map(g => `<a href="#/purchases/receipts/${g.id}">${esc(g.no)}</a>`).join(', ') || 'None yet', true], ['Created by', o.by]])}</div></section>`)); const set = E.views.archivedNote('purchaseOrders', o); if (set) root.append(set);
-    root.append(ui.table({ grow: false, pager: false, rows: () => o.lines.map((l, i) => Object.assign({ id: i }, l)), columns: [{ key: 'name', label: 'Product' }, { key: 'code', label: 'Code', width: 140 }, { key: 'qty', label: 'Ordered', num: true, width: 120, text: l => `${F.qty(l.qty)} ${l.unit}` }, { key: 'received', label: 'Received', num: true, width: 110, text: l => F.qty(l.received) }, { key: 'left', label: 'Still to come', num: true, width: 120, sort: l => l.qty - l.received, text: l => F.qty(U.qty(l.qty - l.received)) }, { key: 'price', label: 'Price', num: true, width: 120, text: l => F.amount(l.price) }, { key: 'total', label: 'Total', num: true, width: 130, text: l => F.amount(l.total) }] }).el);
+    root.append(ui.node(`<section class="panel"><div class="pad">${ui.facts([['Status', ui.pill(E.purchases.PO_STATUS[o.status]), true], ['Total', F.money(o.totals.total)], ['Expected by', F.date(o.expected)], ['Supplier reference', o.ref], ['Items fully received', `${o.lines.filter(E.purchases.isIn).length} of ${o.lines.length}`], ['Receipts', grns.map(g => `<a href="#/purchases/receipts/${g.id}">${esc(g.no)}</a>`).join(', ') || 'None yet', true], ['Created by', o.by]])}</div></section>`)); const set = E.views.archivedNote('purchaseOrders', o); if (set) root.append(set);
+    root.append(ui.table({ grow: false, pager: false, rows: () => o.lines.map((l, i) => Object.assign({ id: i }, l)), columns: [{ key: 'name', label: 'Product' }, { key: 'code', label: 'Code', width: 140 }, { key: 'qty', label: 'Ordered', num: true, width: 120, text: l => `${F.qty(l.qty)} ${l.unit}` }, { key: 'received', label: 'Received', num: true, width: 110, text: l => F.qty(l.received) }, { key: 'left', label: 'Still to come', num: true, width: 120, sort: l => l.qty - l.received, text: l => F.qty(E.purchases.isIn(l) ? 0 : E.purchases.leftOf(l)) }, { key: 'price', label: 'Price', num: true, width: 120, text: l => F.amount(l.price) }, { key: 'total', label: 'Total', num: true, width: 130, text: l => F.amount(l.total) }] }).el);
     showPaper(root, paper);
   }, { perm: 'purchases.view', nav: 'purchases' });
 
@@ -106,7 +108,7 @@
   }, { perm: 'purchases.view', nav: 'purchases' });
 
   function receiptForm(root, po) {
-    const fromPo = o => o.lines.map((l, i) => ({ productId: l.productId, qty: U.qty(l.qty - l.received), left: U.qty(l.qty - l.received), price: l.price, taxRate: l.taxRate, poLine: i })).filter(l => l.left > 0);
+    const fromPo = o => o.lines.map((l, i) => [l, Object.assign(formLine(Object.assign({}, l, { qty: E.purchases.leftOf(l) })), { left: E.purchases.leftOf(l), poLine: i })]).filter(([l]) => !E.purchases.isIn(l)).map(x => x[1]);
     const lines = po ? fromPo(po) : [{ productId: '', qty: '', price: '', taxRate: 0 }], back = po ? `#/purchases/orders/${po.id}` : '#/purchases/receipts', open = E.purchases.orders().filter(o => ['open', 'part'].includes(o.status));
     /* Charges agreed on the order are offered on its first receipt only, so that they are not entered twice. */
     const charges = po && po.status === 'open' ? (po.charges || []).map(c => U.pick(c, ['name', 'amount', 'taxRate'])) : [];

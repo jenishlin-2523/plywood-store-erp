@@ -113,6 +113,8 @@ The product sheet has nine columns in this order: Category, Brand, Name, Quantit
 - **Glass:** sizes in inches with ¼ ⅜ ½ ⅝ ¾, or ft, mm, cm, m. The working is shown: size, area of one, number of pieces, rate.
 - **Glass cutting:** choose a sheet or a leftover and enter the pieces. The app lays them out, takes the sheets out of stock, keeps the pieces and the leftovers with their own numbers, and records the rest as waste. Cancelling puts everything back.
 - **Billing:** products, raw materials and cut glass on one bill, with or without GST, with an agreed final amount. Drafts do not touch stock. A saved bill can be cancelled or changed, and stock and payments follow.
+- **Raw materials:** View, Edit and Delete on every row. Only a material that was never used can be deleted. One with stock or a past can be deactivated, and one set aside for production is left alone. Deleting needs its own permission.
+- **Convert area units** (Categories, brands, units > Units): moves goods from square feet to square metres or back. It shows every quantity, price and stock value before and after, and saves all of it or none.
 - **Purchase orders:** expected date, charges, receiving in parts, and ordered, received and pending quantities.
 - **Rough bills:** behind their own password, marked on every print, and never part of stock, sales, GST or reports.
 - **Archive:** finished records older than the chosen number of months leave the daily lists. Nothing is deleted, they still count in reports, and they can be brought back.
@@ -123,7 +125,8 @@ The product sheet has nine columns in this order: Category, Brand, Name, Quantit
 - Products may share a Code, and scanning it asks which one is meant. A Barcode is unique.
 - The rack, code and purchase price never appear on customer bills, PDFs, bill exports or WhatsApp messages. Customer documents are built only from the fields listed in `docs/documents.js`.
 - Stock changes only through recorded movements, saved together with the bill, cutting or receipt that caused them.
-- A saved document keeps the company details, prices and tax it was made with.
+- A saved document keeps the company details, prices, units and tax it was made with. When the unit of an item is converted later, goods that come back on an old bill are counted in the new unit.
+- One square foot is 0.09290304 square metres. Converted quantities and prices are kept to 8 decimals and rounded only on screens and bills. Box, Kg, Nos, Pcs, Set, Sheet and Meter are never areas.
 - A price above the MRP is refused. Changing a selling price never changes the purchase price.
 
 ## Code layout
@@ -162,6 +165,8 @@ python test_app.py                  # the first acceptance list
 python test_features.py             # tests 1 to 53 of the second brief, records in the browser
 python test_features.py --server    # the same, records on the server
 python test_server.py               # tests 54 to 58: several devices, lost connections, offline, installing
+python test_units.py                # raw materials and area units, tests 1 to 18 of the third brief
+python test_units.py --server       # the same, records on the server
 ```
 
-They use the real screens in Microsoft Edge, with made-up records in temporary folders. The last results are in [docs/completion-report.md](docs/completion-report.md).
+They use the real screens in Microsoft Edge, with made-up records in temporary folders. The last results are in [docs/completion-report.md](docs/completion-report.md) and [docs/raw-materials-and-area-units.md](docs/raw-materials-and-area-units.md).

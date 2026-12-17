@@ -23,6 +23,8 @@ window.ERP = window.ERP || {};
   };
   U.money = n => U.round(n, 2);
   U.qty = n => U.round(n, 3);
+  /** A converted amount, kept to 8 decimals. When only the arithmetic kept it off a number with `d` decimals, that number comes back: 10.0000000004 is 10. */
+  U.fine = (n, d = 3) => { const near = U.round(n, d); return Math.abs(n - near) < 1e-7 ? near : U.round(n, 8); };
   U.sum = (list, pick) => list.reduce((t, x) => t + (+pick(x) || 0), 0);
   /** "1,234.50" or "₹ 45" -> number. Blank -> null. Not a number -> NaN. */
   U.parseNum = v => {

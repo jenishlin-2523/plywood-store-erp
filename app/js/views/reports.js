@@ -23,7 +23,7 @@
     const pack = () => { const r = shownRows(); return { company: E.settings.displayName(), title: def.name, sub: sub(), columns: res.columns, rows: r, totals: E.reports.totals(res.columns, r), summary: q ? null : res.summary, note: res.note }; };
     const file = ext => `${id}-${U.isoDate()}.${ext}`, log = how => E.audit.log('Report exported', 'Report', `${def.name}, ${how}`);
     const hasRows = () => { if (!shownRows().length) throw new E.AppError('There is nothing to export with these filters.'); };
-    const excel = b => ui.run(async () => { hasRows(); const p = pack(); E.importer.writeSheet(file('xlsx'), def.name, p.columns.map(c => ({ label: c.label, type: c.num ? 'n' : '', get: r => (c.num ? r[c.key] : E.reports.text(c, r)) })), p.rows, { title: id === 'product-master' ? null : [p.company, p.title, p.sub] }); await log('Excel'); }, { button: b });
+    const excel = b => ui.run(async () => { hasRows(); const p = pack(); E.importer.writeSheet(file('xlsx'), def.name, p.columns.map(c => ({ label: c.label, type: c.num ? 'n' : '', get: r => (c.num ? (typeof r[c.key] !== 'number' ? r[c.key] : (c.kind === 'qty' ? U.qty : U.money)(r[c.key])) : E.reports.text(c, r)) })), p.rows, { title: id === 'product-master' ? null : [p.company, p.title, p.sub] }); await log('Excel'); }, { button: b });
     const pdf = b => ui.run(async () => { hasRows(); if (await E.pdf.saveReport(pack(), file('pdf'))) await log('PDF'); }, { button: b });
     const print = b => ui.run(async () => { hasRows(); E.print(E.docs.reportHtml(pack()), { landscape: res.columns.length > 7 }); await log('print'); }, { button: b });
     const exp = can('reports.export');

@@ -17,19 +17,29 @@
 
   const kindOf = l => l.kind || 'product';
   const idOf = l => ({ material: l.materialId, piece: l.pieceId }[kindOf(l)] || l.productId);
+  /** The record whose unit a line is counted in: for cut glass, the glass it was cut from. */
+  const holder = l => (kindOf(l) === 'material' ? E.data.get('materials', l.materialId) : E.data.get('products', l.productId || (E.data.get('pieces', l.pieceId) || {}).productId));
+  /** A line written before the unit of its item was converted, brought to today's unit. Its uv says when it was written. */
+  function inUnitNow(l) {
+    const it = itemOf(l), k = it ? E.units.since(holder(l), l.uv) : 1; if (!it || (l.uv || 0) === it.uv) return l;
+    const n = Object.assign({}, l, { uv: it.uv }), u = E.data.get('units', it.unitId); if (U.parseNum(l.price) > 0) n.price = M(l.price / k);
+    if (it.kind === 'piece') n.qty = E.glass.areaOf({ w: it.piece.w, h: it.piece.h, u: it.piece.u, pcs: l.pcs || 1 }, it.piece.areaUnit).total;
+    else if (l.size && u && u.area) n.qty = E.glass.areaOf(l.size, u.area, u.decimals).total; else n.qty = U.round(l.qty * k, u ? u.decimals : 3);
+    return n;
+  }
   /** What a bill line stands for today: name, unit, price, cost, tax and stock. Null when the item is gone. `stock` counts pieces for cut glass. */
   function itemOf(l) {
     const kind = kindOf(l);
     if (kind === 'material') {
       const m = E.production.material(l.materialId); if (!m) return null;
-      return { kind, id: m.id, name: m.label, code: m.code || '', unit: m.unit, unitId: m.unitId, mrp: 0, sell: M(m.sellingPrice > 0 ? m.sellingPrice : m.rate), ownPrice: m.sellingPrice > 0, cost: m.rate || 0, stock: m.free, rack: m.location || '', hsn: m.hsn || '', taxRate: E.tax.rateForMaterial(m), thickness: '', gone: !m.active };
+      return { kind, uv: E.units.turn(m), id: m.id, name: m.label, code: m.code || '', unit: m.unit, unitId: m.unitId, mrp: 0, sell: M(m.sellingPrice > 0 ? m.sellingPrice : m.rate), ownPrice: m.sellingPrice > 0, cost: m.rate || 0, stock: m.free, rack: m.location || '', hsn: m.hsn || '', taxRate: E.tax.rateForMaterial(m), thickness: '', gone: !m.active };
     }
     if (kind === 'piece') {
       const p = E.glass.piece(l.pieceId); if (!p) return null; const x = E.products.get(p.productId);
-      return { kind, id: p.id, name: p.name, code: p.no, unit: p.unitName, unitId: '', mrp: p.mrp, sell: p.price, ownPrice: true, cost: p.cost, stock: p.qty, rack: p.location || '', hsn: x ? E.tax.hsnFor(x) : '', taxRate: E.tax.rateFor(x), thickness: p.thickness, piece: p, gone: false };
+      return { kind, uv: E.units.turn(x), id: p.id, name: p.name, code: p.no, unit: p.unitName, unitId: '', mrp: p.mrp, sell: p.price, ownPrice: true, cost: p.cost, stock: p.qty, rack: p.location || '', hsn: x ? E.tax.hsnFor(x) : '', taxRate: E.tax.rateFor(x), thickness: p.thickness, piece: p, gone: false };
     }
     const p = E.products.get(l.productId); if (!p) return null;
-    return { kind, id: p.id, name: p.name, code: p.code || '', unit: p.unit, unitId: p.unitId, mrp: p.mrp || 0, sell: priceOf(p), ownPrice: true, cost: p.purchasePrice || 0, stock: p.quantity, rack: p.rack, hsn: E.tax.hsnFor(p), taxRate: E.tax.rateFor(p), thickness: p.thickness, product: p, gone: !!p.deletedAt };
+    return { kind, uv: E.units.turn(p), id: p.id, name: p.name, code: p.code || '', unit: p.unit, unitId: p.unitId, mrp: M(p.mrp || 0), sell: priceOf(p), ownPrice: true, cost: p.purchasePrice || 0, stock: p.quantity, rack: p.rack, hsn: E.tax.hsnFor(p), taxRate: E.tax.rateFor(p), thickness: p.thickness, product: p, gone: !!p.deletedAt };
   }
 
   /** 'gst' or 'none'. With GST turned off in Settings there is no choice: a bill carries no tax. */
@@ -45,7 +55,8 @@
   function readLines(lines) {
     return (lines || []).map(l => {
       const kind = kindOf(l), it = itemOf(l); if (!it || it.gone) throw new E.AppError(`${l.name || (it && it.name) || 'An item'} on this bill is no longer available. Remove it and try again.`);
-      const out = { kind, qty: +U.parseNum(l.qty) || 0, price: U.parseNum(l.price), discPct: U.parseNum(l.discPct) || 0, dims: l.dims || '' };
+      E.units.still(holder(l), l.uv, it.name);
+      const out = { kind, qty: +U.parseNum(l.qty) || 0, price: U.parseNum(l.price), discPct: U.parseNum(l.discPct) || 0, dims: l.dims || '', ...E.units.mark(holder(l)) };
       if (kind === 'material') out.materialId = l.materialId; else if (kind === 'piece') Object.assign(out, { pieceId: l.pieceId, productId: it.piece.productId }); else out.productId = l.productId;
       if (kind === 'piece') {
         const p = it.piece, pcs = E.glass.readCount(l.pcs, `Pieces of ${p.no}`);
@@ -69,7 +80,7 @@
       if (price === null || Number.isNaN(price) || price < 0) throw new E.AppError(`Enter a price for ${it.name}.`);
       if (price === 0) throw new E.AppError(`${it.name} has no selling price. Add ${it.kind === 'material' ? 'one to the raw material' : 'its Selling price or MRP in the Product Master'}, or enter a price.`);
       if (it.mrp > 0 && price > it.mrp + 0.005) throw new E.AppError(`The price of ${it.name} cannot be above its MRP of ${E.fmt.money(it.mrp)}.`);
-      if (Math.abs(price - it.sell) > 0.005 && !(was && was.some(o => kindOf(o) === l.kind && idOf(o) === idOf(l) && Math.abs(o.price - price) < 0.005)) && !E.auth.can('billing.priceEdit')) throw new E.AppError('Your role cannot change selling prices.');
+      if (Math.abs(price - it.sell) > 0.005 && !(was && was.some(o => kindOf(o) === l.kind && idOf(o) === idOf(l) && Math.abs(M(o.price / E.units.since(holder(o), o.uv)) - price) < 0.005)) && !E.auth.can('billing.priceEdit')) throw new E.AppError('Your role cannot change selling prices.');
       if (Number.isNaN(d) || d < 0 || d > 100) throw new E.AppError(`Discount on ${it.name} must be between 0 and 100%.`);
       if (d && !b.lineDiscount) throw new E.AppError('Line discounts are turned off in Billing settings.');
       if (d > max && !over) throw new E.AppError(`The discount on ${it.name} is above the limit of ${max}%.`);
@@ -109,10 +120,12 @@
       const store = kind === 'material' ? 'materials' : 'products', rec = await t.get(store, idOf(l));
       if (skipGone && (!rec || rec.deletedAt)) { skipped.push(l.name); continue; }
       if (kind === 'material' && sign < 0 && rec && !E.settings.get('inventory').allowNegative) {
-        const held = E.production.reserved(await t.all('batches'), rec.id), free = U.qty(rec.quantity - held);
-        if (l.qty > free) throw new E.AppError(`Only ${E.fmt.qty(Math.max(0, free))} ${E.masters.name('units', rec.unitId)} of ${rec.name} can be billed.${held ? ' The rest is set aside for production.' : ''}`);
+        const held = E.production.reserved(await t.all('batches'), rec.id), free = U.fine(rec.quantity - held);
+        if (E.stock.short(l.qty, free, rec.unitId)) throw new E.AppError(`Only ${E.fmt.qty(Math.max(0, free))} ${E.masters.name('units', rec.unitId)} of ${rec.name} can be billed.${held ? ' The rest is set aside for production.' : ''}`);
       }
-      await E.stock.apply(t, Object.assign({ kind: store, itemId: idOf(l), delta: sign * l.qty, rate: l.price }, ref));
+      if (sign < 0) E.units.still(rec, l.uv || 0, l.name);
+      const k = E.units.since(rec, l.uv);                  // goods that come back are counted in today's unit, whatever the bill was written in
+      await E.stock.apply(t, Object.assign({ kind: store, itemId: idOf(l), delta: sign * (k === 1 ? l.qty : U.fine(l.qty * k)), rate: k === 1 ? l.price : U.fine(l.price / k, 2) }, ref, k === 1 ? {} : { note: [note, `${E.fmt.qty(l.qty)} ${l.unit} on ${no}`].filter(Boolean).join('. ') }));
     }
     return skipped;
   }
@@ -154,7 +167,7 @@
       const inv = {
         id, no, at: U.now(), date: U.isoDate(), companyVersionId: co.versionId, title: (!gst && E.tax.cfg().enabled && b.titleNoGst) || b.title, terms: b.terms, footer: b.footer, taxOn: gst, taxMode, interState: q.interState, inclusive: q.inclusive,
         customerId: cust ? cust.id : '', customer: cust ? E.parties.snapshot(cust) : { name: typed.name || 'Walk-in customer', phone: typed.phone, address: '', gstin: '', stateCode: '' },
-        lines: q.lines.map(l => { const it = itemOf(l); return Object.assign({}, U.pick(l, ['kind', 'productId', 'materialId', 'pieceId', 'pieceNo', 'pcs', 'size', 'qty', 'price', 'discPct', 'dims', 'taxRate', 'gross', 'disc', 'billDisc', 'adj', 'taxable', 'cgst', 'sgst', 'igst', 'tax', 'total']), { name: it.name, unit: it.unit, mrp: it.mrp, hsn: it.hsn, thickness: it.thickness, cost: it.cost, returned: 0 }, l.kind === 'piece' ? { returnedPcs: 0 } : {}); }),
+        lines: q.lines.map(l => { const it = itemOf(l); return Object.assign({}, U.pick(l, ['kind', 'productId', 'materialId', 'pieceId', 'pieceNo', 'pcs', 'size', 'qty', 'uv', 'price', 'discPct', 'dims', 'taxRate', 'gross', 'disc', 'billDisc', 'adj', 'taxable', 'cgst', 'sgst', 'igst', 'tax', 'total']), { name: it.name, unit: it.unit, mrp: it.mrp, hsn: it.hsn, thickness: it.thickness, cost: it.cost, returned: 0 }, l.kind === 'piece' ? { returnedPcs: 0 } : {}); }),
         totals: q.totals, byRate: q.byRate, mode: owed > 0 || !cur ? mode : cur.mode, tendered: mode === 'Cash' && now ? Math.max(M(given ?? now), now) : now, ref: U.clean(draft.ref), paid: M((cur ? cur.paid : 0) + now), refunded: M((cur ? cur.refunded : 0) + back), returnedTotal: 0, by: me.name, byId: me.id,
       };
       if (final !== null) inv.finalReason = U.clean(draft.finalReason);
@@ -209,7 +222,7 @@
   /** Keeps a bill to finish later, on this or another device. Nothing is sold: stock, payments and reports do not change. */
   async function saveDraft(id, d) {
     E.auth.need('billing.create');
-    const lines = (d.lines || []).map(l => { const it = itemOf(l); return Object.assign(U.pick(l, ['key', 'kind', 'productId', 'materialId', 'pieceId', 'pcs', 'size', 'qty', 'price', 'discPct', 'dims']), { name: it ? it.name : l.name || '' }); });
+    const lines = (d.lines || []).map(l => { const it = itemOf(l); return Object.assign(it && it.uv ? { uv: it.uv } : {}, U.pick(l, ['key', 'kind', 'productId', 'materialId', 'pieceId', 'pcs', 'size', 'qty', 'uv', 'price', 'discPct', 'dims']), { name: it ? it.name : l.name || '' }); });
     if (!lines.length) throw new E.AppError('Add at least one item before saving a draft.');
     const total = quote({ lines: lines.filter(itemOf), billDiscount: U.parseNum(d.billDiscount) || 0, taxMode: d.taxMode }).totals.total, me = E.auth.user();
     return E.run(['drafts'], async t => {
@@ -231,7 +244,7 @@
   /** What a return is worth, before saving it. qtys: { lineIndex: quantity } */
   function quoteReturn(inv, qtys) {
     const lines = [];
-    inv.lines.forEach((l, i) => { const q = +qtys[i] || 0; if (q > 0) lines.push(Object.assign({ i }, U.pick(l, ['kind', 'productId', 'materialId', 'pieceId', 'pieceNo', 'name', 'unit', 'price', 'taxRate', 'cost', 'hsn']), { qty: areaBack(l, q) }, kindOf(l) === 'piece' ? { pcs: q } : {}, E.tax.share(Object.assign({}, l, { qty: soldOf(l) }), backOf(l), q))); });
+    inv.lines.forEach((l, i) => { const q = +qtys[i] || 0; if (q > 0) lines.push(Object.assign({ i }, U.pick(l, ['kind', 'productId', 'materialId', 'pieceId', 'pieceNo', 'name', 'unit', 'uv', 'price', 'taxRate', 'cost', 'hsn']), { qty: areaBack(l, q) }, kindOf(l) === 'piece' ? { pcs: q } : {}, E.tax.share(Object.assign({}, l, { qty: soldOf(l) }), backOf(l), q))); });
     const all = inv.lines.every((l, i) => U.qty(backOf(l) + (+qtys[i] || 0)) >= soldOf(l));
     const t = {}; for (const k of ['taxable', 'cgst', 'sgst', 'igst', 'tax']) t[k] = M(U.sum(lines, l => l[k]));
     t.round = all ? M(inv.totals.total - inv.returnedTotal - t.taxable - t.tax) : 0;
@@ -267,6 +280,6 @@
     });
   }
 
-  E.sales = { MODES, KINDS, priceOf, kindOf, idOf, itemOf, taxModeOf, quote, createInvoice, cancelInvoice, balance, statusOf, list, live, saveDraft, removeDraft, drafts: () => E.data.list('drafts').sort((a, b) => b.at - a.at), quoteReturn, createReturn, soldOf, backOf, leftOf, unitOf,
+  E.sales = { MODES, KINDS, priceOf, kindOf, idOf, itemOf, holder, inUnitNow, taxModeOf, quote, createInvoice, cancelInvoice, balance, statusOf, list, live, saveDraft, removeDraft, drafts: () => E.data.list('drafts').sort((a, b) => b.at - a.at), quoteReturn, createReturn, soldOf, backOf, leftOf, unitOf,
     STATUS: { paid: ['Paid', 'ok'], part: ['Part paid', 'warn'], due: ['Not paid', 'bad'], returned: ['Returned', ''], credit: ['Customer credit', 'info'], cancelled: ['Cancelled', ''] } };
 })(window.ERP);
