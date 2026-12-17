@@ -53,11 +53,37 @@ window.ERP = window.ERP || {};
   U.writeMeasure = parts => parts.filter(p => U.clean(p.n)).map(p => { const n = U.clean(p.n), u = /^\.?\d/.test(n) ? U.clean(p.u) : ''; return n + (u && !/^['"″′]/.test(u) ? ' ' : '') + u; }).join(' x ');
   U.measure = s => U.writeMeasure(U.readMeasure(s));
 
+  /* ---------- sizes: inches with fractions ---------- */
+  const GLYPHS = { '¼': '1/4', '½': '1/2', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' };
+  /** The fractions offered beside an inch box. Any other fraction can be typed, such as 24 7/8. */
+  U.FRACTIONS = [['¼', 0.25], ['⅜', 0.375], ['½', 0.5], ['⅝', 0.625], ['¾', 0.75]];
+  /** "24 3/8", "24⅜", "24.375" or "3/8" -> number. Blank -> null. Not a size -> NaN. */
+  U.parseSize = v => {
+    if (typeof v === 'number' || v === null || v === undefined) return U.parseNum(v);
+    const s = String(v).replace(/[¼½¾⅛⅜⅝⅞]/g, c => ' ' + GLYPHS[c]).replace(/["”″]/g, '').trim(), m = /^(?:(\d+)[\s-]+)?(\d+)\s*\/\s*(\d+)$/.exec(s);
+    return m ? (+m[3] ? +(m[1] || 0) + m[2] / m[3] : NaN) : U.parseNum(s);
+  };
+  /** 24.375 -> "24 3/8" for inches (to the nearest 1/16 when it is exact), plain decimals for other units. */
+  U.sizeText = (n, unit = 'in') => {
+    if (unit === 'in') { const x = Math.round(n * 16), whole = Math.floor(x / 16); let a = x % 16, b = 16; if (Math.abs(n * 16 - x) < 1e-6 && a) { while (a % 2 === 0) { a /= 2; b /= 2; } return `${whole ? whole + ' ' : ''}${a}/${b}`; } }
+    return String(U.round(n, 3));
+  };
+  /** { w, h, u, pcs } -> "24 3/8 x 36 1/2 in, 2 pieces" */
+  U.dimsText = ({ w, h, u, pcs = 1 }) => `${U.sizeText(w, u)} x ${U.sizeText(h, u)} ${u}${pcs > 1 ? `, ${pcs} pieces` : ''}`;
+
+  /** "5", "5mm" or "1/4 in" -> { text: '5 mm', mm: 5 }. Text that is not a size is kept as it is, with mm null. */
+  U.readThickness = (v, unit = 'mm') => {
+    const s = U.clean(v), m = /^([\d.\s/¼½¾⅛⅜⅝⅞-]+?)\s*([a-z"”]*)\.?$/i.exec(s), n = m ? U.parseSize(m[1]) : NaN; if (!s) return { text: '', mm: null };
+    const u = m && (m[2] ? { '"': 'in', '”': 'in', inch: 'in', inches: 'in' }[m[2].toLowerCase()] || m[2].toLowerCase() : unit), k = { mm: 1, cm: 10, in: 25.4 }[u];
+    return Number.isFinite(n) && n > 0 && k ? { text: `${U.sizeText(n, u)} ${u}`, mm: U.round(n * k, 3) } : { text: s, mm: null };
+  };
+
   /* ---------- dates: documents use 'YYYY-MM-DD', events use milliseconds ---------- */
   const p2 = n => String(n).padStart(2, '0');
   U.isoDate = t => { const d = t === undefined ? new Date(U.now()) : new Date(t); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
   U.fromIso = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
   U.addDays = (iso, n) => { const d = U.fromIso(iso); d.setDate(d.getDate() + n); return U.isoDate(d.getTime()); };
+  U.addMonths = (iso, n) => { const d = U.fromIso(iso), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return U.isoDate(d.getTime()); };
   U.validIso = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso || '') && U.isoDate(U.fromIso(iso).getTime()) === iso;
 
   /* ---------- events ---------- */

@@ -4,26 +4,31 @@
   const U = E.util;
   const DEFAULTS = {
     general: { currencyCode: 'INR', currencySymbol: '₹', dateFormat: 'DD-MM-YYYY', fyStartMonth: 4, numberFormat: 'indian', materials: true, production: true },
-    product: { needCode: false, needRack: false, autoCode: false, autoPrefix: '', autoDigits: 5, sizeUnits: ['sqft', 'ft', 'in', 'mm', 'cm', 'm', 'sqm'], sizeBoxes: 2 },
+    product: { needCode: false, needRack: false, autoCode: false, autoPrefix: '', autoDigits: 5, sizeUnits: ['sqft', 'ft', 'in', 'mm', 'cm', 'm', 'sqm'], sizeBoxes: 2, thicknessUnits: ['mm', 'in', 'cm'] },
     inventory: { lowStock: 10, lowStockMessage: true, allowNegative: false, updateCostOnReceipt: false, reasons: ['Physical count correction', 'Breakage or damage', 'Opening stock correction', 'Other'] },
-    billing: { mrpDiscount: 0, lineDiscount: true, billDiscount: true, maxDiscount: 100, roundOff: true, layout: 'a4', title: 'Invoice', footer: 'Thank you for your business!', terms: '', showTax: true, showSignature: true, upiId: '', payee: '', printAfterSave: false },
+    billing: { mrpDiscount: 0, lineDiscount: true, billDiscount: true, maxDiscount: 100, roundOff: true, layout: 'a4', defaultTax: 'gst', title: 'Invoice', titleNoGst: '', footer: 'Thank you for your business!', terms: '', showTax: true, showSignature: true, upiId: '', payee: '', printAfterSave: false },
     tax: { enabled: false, mrpInclusive: true, rates: [], defaultRateId: '' },
+    /* roundSide: each side is billed up to the next multiple of this many inches. 0 bills the size as measured, which is the rule the app has always used. */
+    glass: { measureIn: 'in', roundSide: 0, minSide: 6, minArea: 1, turn: true },
+    archive: { months: 3, auto: false },
+    rough: { lockMinutes: 15, terms: '' },
     scanner: { suffix: 'Enter', minLength: 3, maxGapMs: 40, repeatMs: 250, sound: true, stripPrefix: '', stripSuffix: '' },
     numbering: {
       invoice: { label: 'Sales invoice', prefix: 'INV-', digits: 4, fy: false }, salesReturn: { label: 'Sales return', prefix: 'SR-', digits: 4, fy: false },
       po: { label: 'Purchase order', prefix: 'PO-', digits: 4, fy: false }, grn: { label: 'Goods receipt note', prefix: 'GRN-', digits: 4, fy: false }, purchaseReturn: { label: 'Purchase return', prefix: 'PR-', digits: 4, fy: false },
       payment: { label: 'Payment', prefix: 'PAY-', digits: 4, fy: false }, batch: { label: 'Production batch', prefix: 'BAT-', digits: 4, fy: false },
+      cut: { label: 'Glass cutting', prefix: 'CUT-', digits: 4, fy: false }, piece: { label: 'Glass piece or leftover', prefix: 'GL-', digits: 4, fy: false }, draft: { label: 'Draft bill', prefix: 'DR-', digits: 4, fy: false }, rough: { label: 'Rough bill', prefix: 'RB-', digits: 4, fy: false },
     },
   };
   const BLANK_COMPANY = { name: '', logo: '', address: '', stateCode: '', phone: '', email: '', website: '', gstin: '', otherDetails: '', versionId: '' };
-  const DOC_STORE = { invoice: 'invoices', salesReturn: 'salesReturns', po: 'purchaseOrders', grn: 'grns', purchaseReturn: 'purchaseReturns', payment: 'payments', batch: 'batches' };
+  const DOC_STORE = { invoice: 'invoices', salesReturn: 'salesReturns', po: 'purchaseOrders', grn: 'grns', purchaseReturn: 'purchaseReturns', payment: 'payments', batch: 'batches', cut: 'cuts', piece: 'pieces', draft: 'drafts', rough: 'roughBills' };
 
   const get = section => Object.assign({}, DEFAULTS[section], (E.data.get('meta', section) || {}).v);
 
   /** Merges `patch` into a section and records what changed. */
   async function save(section, patch) {
-    E.auth.need('settings.edit');
-    const before = get(section), v = Object.assign({}, before, patch);
+    E.auth.need('settings.edit'); if (!Object.hasOwn(DEFAULTS, section) || section === 'numbering') throw new E.AppError('These settings are not known.');
+    patch = U.pick(patch, Object.keys(DEFAULTS[section])); const before = get(section), v = Object.assign({}, before, patch);
     const changes = E.audit.diff(before, v, Object.keys(patch));
     if (!changes.length) return;
     await E.run(['meta'], async t => {
@@ -94,6 +99,7 @@
   async function saveNumbering(all, nextNumbers) {
     E.auth.need('settings.edit');
     for (const [type, c] of Object.entries(all)) {
+      if (!Object.hasOwn(DEFAULTS.numbering, type)) throw new E.AppError('This kind of document is not known.');
       if (!c.prefix) throw new E.AppError(`Enter a prefix for ${DEFAULTS.numbering[type].label.toLowerCase()}.`);
       if (Object.entries(all).some(([o, x]) => o !== type && x.prefix === c.prefix)) throw new E.AppError(`Two documents use the prefix “${c.prefix}”. Give each its own.`);
     }

@@ -21,6 +21,7 @@ TMP = pathlib.Path(tempfile.mkdtemp(prefix='erp-test-'))
 SHOTS = pathlib.Path(sys.argv[sys.argv.index('--shots') + 1]) if '--shots' in sys.argv else None
 FIELDS = ['Category', 'Brand', 'Name', 'Quantity', 'Unit', 'Rack', 'Code', 'Purchase price', 'MRP']
 COLUMNS = [*FIELDS, 'Measurement']
+EXTRA = ['Thickness', 'Selling price', 'Barcode', 'Notes']
 results, errors = [], []
 
 
@@ -125,7 +126,7 @@ def first_run(a):
 def product_master(a):
     a.go('products/new')
     labels = [re.sub(r'\s*\*$', '', x) for x in a.pg.locator('#view .f:not([hidden]) > label').all_inner_texts()]
-    check('X', 'Product form has the nine fields in order, then Measurement', labels == COLUMNS, str(labels))
+    check('X', 'Product form has the nine fields in order, then Measurement and the other optional ones', labels == COLUMNS + EXTRA, str(labels))
     a.act('save'); missing = {k: a.err(k) for k in ['category', 'name', 'unit', 'rack', 'code']}
     check('X', 'No single field is mandatory: an empty form asks only for something to identify the product', bool(missing.pop('name')) and not any(missing.values()), str(missing))
     one = dict(category='Plywood', brand='Alpha', name='Alpha Ply 18 mm', quantity='40', unit='Sheet', rack='RK-7Z', code='8901234500017', purchasePrice='1500', mrp='2100')
@@ -133,7 +134,7 @@ def product_master(a):
     a.shot('product-form'); a.act('save'); a.toast(); p = a.product('8901234500017')
     check(1, 'Create a product with all nine fields', p and [p[k] for k in ['category', 'brand', 'name', 'quantity', 'unit', 'rack', 'code', 'purchasePrice', 'mrp']] == ['Plywood', 'Alpha', 'Alpha Ply 18 mm', 40, 'Sheet', 'RK-7Z', '8901234500017', 1500, 2100], str(p))
     a.go('products'); heads = [x.strip() for x in a.pg.locator('#view thead th').all_inner_texts()]
-    check(3, 'Product Master columns are in the required order', heads == COLUMNS, str(heads))
+    check(3, 'Product Master columns are in the required order', heads == COLUMNS + EXTRA[:2], str(heads))
 
     more = [('Laminate', 'Beta', 'Walnut Laminate 1 mm', '120', 'Sheet', 'B-02', 'LAM-001', '650', '940'), ('Laminate', 'Alpha', 'White Laminate 1 mm', '5', 'Sheet', 'B-03', 'LAM-002', '600', '900'), ('Hardware', 'Gamma', 'Soft Close Hinge', '200', 'Pcs', 'H-11', 'HNG-110', '75', '130'), ('Glass', 'Delta', 'Clear Glass 5 mm', '500', 'Sq Ft', 'G-01', 'GLS-005', '40', '65')]
     a.go('products/new')
@@ -214,7 +215,7 @@ def excel(a):
     check('X', 'Other headings can be matched by hand; updating existing products needs a confirmation', 'Update 1 existing product' in asked and (p['purchasePrice'], p['mrp'], p['quantity']) == (655, 950, 120), f'{asked} {p}')
 
     a.go('products'); x = a.download(lambda: a.act('export')); ws = openpyxl.load_workbook(x).active; rows = [list(r) for r in ws.iter_rows(values_only=True)]; by = {r[6]: r for r in rows[1:]}
-    check(16, 'Export to Excel keeps the nine columns, racks and codes', rows[0] == COLUMNS and len(rows) == 18 and by['BAD-1'][2] in (None, '') and by['000451'][:6] == ['Plywood', 'Alpha', 'Marine Ply 19 mm', 25, 'Sheet', 'A-12'] and by['CHN-18'][5] == '07' and by['8901234567890'][7:9] == [1100, 1490], str(rows[0]))
+    check(16, 'Export to Excel keeps the nine columns, racks and codes', rows[0] == COLUMNS + EXTRA and len(rows) == 18 and by['BAD-1'][2] in (None, '') and by['000451'][:6] == ['Plywood', 'Alpha', 'Marine Ply 19 mm', 25, 'Sheet', 'A-12'] and by['CHN-18'][5] == '07' and by['8901234567890'][7:9] == [1100, 1490], str(rows[0]))
     a.go('products/import'); a.pg.set_input_files('input[type=file]', str(x)); a.pg.wait_for_selector('#view .import'); figs = dict(zip(a.pg.locator('#view .figures span').all_inner_texts(), a.pg.locator('#view .figures b').all_inner_texts()))
     check('X', 'An exported file can be imported again with nothing new, also where codes are shared or names blank', figs['Already in the master'] == '17' and figs['New products'] == '0', str(figs)); a.act('discard')
     (TMP / 'notes.xlsx').write_bytes(b'not a workbook \x00\x01'); a.go('products/import'); a.pg.wait_for_selector('#view input[type=file]', state='attached'); a.pg.set_input_files('input[type=file]', str(TMP / 'notes.xlsx')); a.pg.wait_for_function('document.getElementById("toast").textContent.includes("could not be read")', timeout=5000)
@@ -263,7 +264,7 @@ def billing(a):
     phone = a.box('phone'); phone.fill('98765'); a.pg.wait_for_timeout(300); a.js('''c => { const i = document.activeElement; for (const k of [...c, 'Enter']) { const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); if (i.dispatchEvent(e) && k.length === 1) { i.value += k; i.dispatchEvent(new Event('input', { bubbles: true })); } } }''', 'CHN-18')
     q = a.pg.locator('#lines tr', has_text='Drawer').locator('[data-f=qty]').input_value(); check('X', 'A scan made while another field has the cursor goes to the bill, not the field', q == '2' and phone.input_value() == '98765', f'{q} {phone.input_value()}')
     for w in ['Walnut', 'Cotton', 'Drawer', 'Screw']: a.pg.locator('#lines tr', has_text=w).locator('[data-rm]').click()
-    a.pg.wait_for_timeout(300); a.pg.focus('#scan'); a.scan('GLS-005'); a.pg.wait_for_selector('.dialog [data-field=w]'); a.fill('w', '4', '.dialog'); a.fill('h', '3', '.dialog'); a.fill('pcs', '2', '.dialog'); out = a.pg.inner_text('.dialog .note'); a.dialog_ok()
+    a.pg.wait_for_timeout(300); a.pg.focus('#scan'); a.scan('GLS-005'); a.pg.wait_for_selector('.dialog [data-field=w]'); a.fill('du', 'Feet', '.dialog'); a.fill('w', '4', '.dialog'); a.fill('h', '3', '.dialog'); a.fill('pcs', '2', '.dialog'); out = a.pg.inner_text('.dialog .note'); a.dialog_ok()
     check('X', 'Glass is billed by size: 4 x 3 ft x 2 pieces = 24 sq ft', '24 Sq Ft' in out and '₹1,560.00' in out, out)
     a.fill('name', 'Ravi Sample'); a.fill('phone', '9876543210'); a.box('save').check(); before = {c: a.stock(c) for c in ['8901234500017', 'HNG-110', 'GLS-005']}
     total = a.pg.inner_text('#total'); check('X', 'Total is right: 4,400 + 1,300 + 1,560', total == '₹7,260.00', total)
@@ -372,9 +373,11 @@ def history(a):
 
 @section
 def reports(a):
-    ids = a.js('ERP.reports.LIST.map(r => [r.id, r.name])'); check('X', 'All fourteen reports exist', len(ids) == 14); bad = []
+    ids = a.js('ERP.reports.LIST.map(r => [r.id, r.name])'); check('X', 'All 23 reports exist', len(ids) == 23); bad = []
+    later = {'leftovers', 'glass-cutting', 'po-pending', 'bill-adjustments'}      # nothing was cut, left to come or adjusted in this run: test_features.py fills them
     for rid, name in ids:
         a.go(f'reports/{rid}'); n = a.pg.locator('#view tbody tr[data-id]').count()
+        if rid in later and a.title() == name and not n: continue
         if a.title() != name or not n: bad.append((rid, 'no rows', a.title())); continue
         ws = openpyxl.load_workbook(a.download(lambda: a.act('excel'))).active; got = [[c for c in r] for r in ws.iter_rows(values_only=True)]; body = len(got) - (1 if rid == 'product-master' else 4)
         text = pdf_text(a.download(lambda: a.act('pdf')))
@@ -408,7 +411,7 @@ def access(a):
     a.go('settings/users'); a.pg.locator('#view tr', has_text='Test Admin').click(); a.box('active', '.dialog').uncheck(); a.pg.click('.dialog [data-ok]'); t = a.toast(); a.close(); check('X', 'The last Super Admin cannot be switched off', 'at least one active Super Admin' in t or 'own account' in t, t)
 
 
-ROUTES = ['dashboard', 'billing', 'sales', 'sales/returns', 'customers', 'customers/new', 'products', 'products/new', 'products/import', 'inventory', 'inventory/categories', 'inventory/movements', 'racks', 'masters/categories', 'masters/brands', 'masters/units', 'purchases/orders', 'purchases/orders/new', 'purchases/receipts', 'purchases/receipts/new', 'purchases/returns', 'suppliers', 'suppliers/new', 'materials', 'materials/movements', 'production', 'production/new', 'production/boms', 'production/boms/new', 'payments', 'payments/suppliers', 'payments/list', 'reports', 'settings/company', 'settings/general', 'settings/product', 'settings/inventory', 'settings/billing', 'settings/tax', 'settings/scanner', 'settings/numbering', 'settings/users', 'settings/roles', 'settings/roles/new', 'settings/data', 'audit']
+ROUTES = ['dashboard', 'billing', 'billing/drafts', 'sales', 'sales/returns', 'customers', 'customers/new', 'products', 'products/new', 'products/import', 'inventory', 'inventory/types', 'inventory/categories', 'inventory/movements', 'racks', 'masters/categories', 'masters/brands', 'masters/units', 'purchases/orders', 'purchases/orders/new', 'purchases/pending', 'purchases/receipts', 'purchases/receipts/new', 'purchases/returns', 'suppliers', 'suppliers/new', 'materials', 'materials/movements', 'production', 'production/new', 'production/boms', 'production/boms/new', 'glass', 'glass/new', 'glass/cuts', 'glass/history', 'rough', 'archive', 'payments', 'payments/suppliers', 'payments/list', 'reports', 'settings/company', 'settings/general', 'settings/product', 'settings/inventory', 'settings/glass', 'settings/rough', 'settings/archive', 'settings/billing', 'settings/tax', 'settings/scanner', 'settings/numbering', 'settings/users', 'settings/roles', 'settings/roles/new', 'settings/data', 'audit']
 
 
 @section
@@ -433,8 +436,8 @@ def everything_opens(a):
             a.fresh(); a.go(r)
             b = a.pg.locator('#pageHead button:not([disabled]):visible, #view button:not([disabled]):visible').nth(i)
             if b.count() == 0 or (b.inner_text().strip() or b.get_attribute('aria-label')) != n or b.get_attribute('aria-pressed') == 'true': continue
-            was = a.js('document.body.innerHTML.length + location.hash + document.getElementById("app").innerHTML'); a.js('document.getElementById("toast").hidden = true'); b.click(); a.pg.wait_for_timeout(40)
-            if a.js('document.body.innerHTML.length + location.hash + document.getElementById("app").innerHTML') == was and a.pg.locator('#toast').is_hidden(): silent.append((r, n))
+            was = a.js('document.body.innerHTML.length + location.hash + document.getElementById("app").innerHTML + [...document.querySelectorAll("input")].map(i => i.value).join()'); a.js('document.getElementById("toast").hidden = true'); b.click(); a.pg.wait_for_timeout(40)
+            if a.js('document.body.innerHTML.length + location.hash + document.getElementById("app").innerHTML + [...document.querySelectorAll("input")].map(i => i.value).join()') == was and a.pg.locator('#toast').is_hidden(): silent.append((r, n))
             a.close(); a.js("document.querySelectorAll('.confirm [data-no]').forEach(b => b.click())")
     check(42, 'No button is dead', not silent, str(silent))
 
@@ -533,7 +536,7 @@ def measurement(a):
     got2 = a.js('ERP.products.list().filter(p => p.name.startsWith("Cut ")).map(p => [p.name, p.measurement, p.quantity])'); check('X', 'A sheet without sizes never clears a saved one', got2 == got, str(got2))
     f = load('third.xlsx', [[*FIELDS, 'Measurement'], ['Glass', 'Delta', 'Cut Glass', 1, 'Pcs', 'G-9', None, 1, 2, '5 ft x 5 ft']]); check('X', 'A new size of a saved product is a new product', f['New products'] == '1', str(f)); a.act('discard')
     if a.pg.locator('.confirm').count(): a.yes()
-    a.go('products'); x = a.download(lambda: a.act('export')); out = [list(r) for r in openpyxl.load_workbook(x).active.iter_rows(values_only=True)]; check('X', 'The export has the measurement as its last column', out[0] == COLUMNS and '20 sqft x 40 sqft' in [r[9] for r in out], str(out[0]))
+    a.go('products'); x = a.download(lambda: a.act('export')); out = [list(r) for r in openpyxl.load_workbook(x).active.iter_rows(values_only=True)]; check('X', 'The export has the measurement after the nine columns', out[0] == COLUMNS + EXTRA and '20 sqft x 40 sqft' in [r[9] for r in out], str(out[0]))
 
     d = '.dialog'
     for qty, (w, h) in ((5, ('20', '40')), (3, ('6', '3'))):
@@ -649,7 +652,7 @@ def main():
             if '${kind}' in r: out += [r.replace('${kind}', k) for k in ['categories', 'brands', 'units', 'customers', 'suppliers']]
             elif r == 'settings/${id}': out += [x for x in ROUTES if x.startswith('settings/')]
             else: out.append(r)
-        out += ['customers', 'suppliers', 'customers/new', 'suppliers/new', 'customers/:id', 'suppliers/:id', 'customers/:id/edit', 'suppliers/:id/edit', 'payments', 'payments/suppliers', 'payments/list']
+        out += ['rough', 'rough/new', 'rough/:id', 'rough/:id/edit', 'customers', 'suppliers', 'customers/new', 'suppliers/new', 'customers/:id', 'suppliers/:id', 'customers/:id/edit', 'suppliers/:id/edit', 'payments', 'payments/suppliers', 'payments/list']
         ctx.add_init_script(f'window.__routes = {json.dumps([r.split("/") for r in out])}'); a.js('r => { window.__routes = r }', [r.split('/') for r in out])
         for t in [first_run, product_master, excel, company, billing, sales_return, inventory, purchases, production, history, reports, access, everything_opens, lists, extras, optional_fields, measurement, blank_forms, low_stock, scanner_and_size, delete_records]: print(f'\n-- {t.__name__}'); t(a)
         print('\n-- legacy_and_demo'); legacy_and_demo(a, browser)

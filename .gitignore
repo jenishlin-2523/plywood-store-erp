@@ -1,0 +1,14 @@
+# The shared database and its backups hold the shop's records. They must never be published.
+/data/
+*.db
+*.db-wal
+*.db-shm
+erp-backup-*.json
+
+# Settings and keys of one installation
+.env
+*.pem
+*.key
+
+__pycache__/
+node_modules/

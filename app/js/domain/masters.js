@@ -53,17 +53,17 @@
     return rec.id;
   }
 
-  /** Switches every product on one area unit to the other, converting quantity and both prices. */
+  /** Switches every product on one area unit to the other, converting the quantity, the low-stock level and every price. */
   async function convertArea(fromId, toId) {
     E.auth.need('masters.edit'); E.auth.need('inventory.adjust'); E.auth.need('products.costEdit');
     const from = E.data.get('units', fromId), to = E.data.get('units', toId);
     if (!from || !to || !from.area || !to.area || from.area === to.area) throw new E.AppError('Choose one square-feet unit and one square-metre unit.');
     const k = from.area === 'sqft' ? 1 / SQM : SQM, items = usage('units', fromId);
     if (!items.length) throw new E.AppError(`No product uses ${from.name}.`);
-    await E.run(['products', 'moves'], async t => {
+    await E.run(['products', 'moves', 'stockLevels'], async t => {
       for (const { id } of items) {
-        const p = await t.get('products', id), qty = U.qty(p.quantity * k);
-        await E.stock.apply(t, { itemId: id, delta: U.qty(qty - p.quantity), type: 'ADJUST', note: `Unit changed from ${from.name} to ${to.name}`, patch: { unitId: toId, purchasePrice: U.money(p.purchasePrice / k), mrp: U.money(p.mrp / k) } });
+        const p = await t.get('products', id), qty = U.qty(p.quantity * k), level = await t.get('stockLevels', id); if (level) await t.put('stockLevels', Object.assign({}, level, { min: U.qty(level.min * k) }));
+        await E.stock.apply(t, { itemId: id, delta: U.qty(qty - p.quantity), type: 'ADJUST', note: `Unit changed from ${from.name} to ${to.name}`, patch: { unitId: toId, purchasePrice: U.money(p.purchasePrice / k), mrp: U.money(p.mrp / k), sellingPrice: p.sellingPrice ? U.money(p.sellingPrice / k) : p.sellingPrice } });
       }
       await E.audit.write(t, 'Unit converted', 'Unit', `${items.length} products from ${from.name} to ${to.name}`);
     });

@@ -7,7 +7,8 @@
     category: ['product category', 'group'], brand: ['brand name', 'make', 'manufacturer'], name: ['product', 'product name', 'item', 'item name', 'description', 'particulars'],
     quantity: ['qty', 'stock', 'available quantity', 'stock quantity'], unit: ['units', 'uom', 'unit of measure'], rack: ['rack no', 'rack no.', 'rack number', 'location', 'rack location'],
     code: ['product code', 'item code', 'barcode', 'bar code', 'sku'], purchasePrice: ['purchase rate', 'purchase', 'cost', 'cost price', 'buying price', 'purchase price (₹)'], mrp: ['m.r.p', 'm.r.p.', 'mrp (₹)', 'mrp price', 'maximum retail price'],
-    measurement: ['measurements', 'size', 'sizes', 'dimension', 'dimensions'],
+    measurement: ['measurements', 'size', 'sizes', 'dimension', 'dimensions'], thickness: ['thick', 'thickness (mm)', 'thickness mm', 'thk'],
+    sellingPrice: ['selling rate', 'sale price', 'sales price', 'sale rate', 'rate', 'selling price (₹)'], barcode: ['barcodes', 'bar code', 'ean', 'ean code', 'upc'], notes: ['note', 'remarks', 'remark', 'product notes'],
   };
   const headKey = s => U.key(s).replace(/[*:]+$/, '').trim();
 
@@ -48,6 +49,7 @@
       const map = {}, keys = row.cells.map(headKey);
       for (const f of FIELDS) { const i = keys.indexOf(f.label.toLowerCase()); if (i >= 0) map[f.key] = i; }
       for (const f of FIELDS) if (map[f.key] === undefined) { const i = keys.findIndex((k, j) => ALIASES[f.key].includes(k) && !Object.values(map).includes(j)); if (i >= 0) map[f.key] = i; }
+      if (map.code === undefined && map.barcode !== undefined) { map.code = map.barcode; delete map.barcode; }      // a sheet with one code column may call it either name
       const hits = Object.keys(map).length;
       if (hits > best.hits) best = { at, map, hits };
     });
@@ -66,14 +68,16 @@
     const s = E.settings.get('product'), codes = new Map(), names = new Map(), master = new Map(), byCode = new Map();
     const push = (m, k, x) => { if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); }, 
       same = r => { const name = U.clean(E.products.ownName(r)); return [r.category, r.brand, name, name ? '' : r.rack].map(U.key).join('|'); };      // without a name, the rack helps to tell rows apart
-    const twin = r => `${same(r)}|${U.key(U.measure(r.measurement))}`;
+    const thick = x => U.key(U.readThickness(x, s.thicknessUnits[0]).text), twin = r => `${same(r)}|${U.key(U.measure(r.measurement))}|${thick(r.thickness)}`, bars = new Map();
+    rows.forEach(r => E.barcodes.read(r.barcode).forEach(c => push(bars, U.codeKey(c), r.n)));
     E.products.list().forEach(p => { push(master, same(p), p); if (p.codeKey) push(byCode, p.codeKey, p); });
     rows.forEach(r => { const k = U.codeKey(r.code); if (k) push(codes, k, r.n); if (U.clean(r.name)) push(names, twin(r), r.n); });
     /* Codes can be shared, so the code alone may not say which product a row is. Prefer the same category, brand and name.
      * Each saved product is matched once, so importing a sheet again finds every product instead of adding it twice. */
     const matchOf = (r, k) => {
-      /* Two sizes of one product are two products. A size missing on either side does not count as a difference, but the same size is preferred. */
-      const size = U.key(U.measure(r.measurement)), sized = l => [...l.filter(p => U.key(p.measurement) === size), ...l.filter(p => U.key(p.measurement) !== size && (!size || !p.measurement))];
+      /* Two sizes or thicknesses of one product are two products. A size missing on either side does not count as a difference, but the same size is preferred. */
+      const size = U.key(U.measure(r.measurement)), mm = thick(r.thickness), exact = p => U.key(p.measurement) === size && U.key(p.thickness) === mm, could = p => (!size || !p.measurement || U.key(p.measurement) === size) && (!mm || !p.thickness || U.key(p.thickness) === mm);
+      const sized = l => [...l.filter(exact), ...l.filter(p => !exact(p) && could(p))];
       const named = !!U.clean(r.name), alike = sized(master.get(same(r)) || []), coded = byCode.get(k) || [], plain = () => alike.find(p => !p.codeKey);
       if (!k) return plain() || (named && alike[0]) || null;
       const one = E.products.allByCode(k).length === 1 && codes.get(k).length === 1;
@@ -91,7 +95,10 @@
         else if (Number.isNaN(n)) e[k] = `${label} is not a number`;
         else if (n < 0) e[k] = `${label} is negative`;
       }
+      const sell = U.parseNum(r.sellingPrice); if (Number.isNaN(sell)) e.sellingPrice = 'Selling price is not a number'; else if (sell < 0) e.sellingPrice = 'Selling price is negative';
       const cost = U.parseNum(r.purchasePrice), mrp = U.parseNum(r.mrp);
+      if (sell > 0 && mrp > 0 && sell > mrp) w.sellingPrice = 'Selling price is above the MRP';
+      if (U.clean(r.thickness) && U.readThickness(r.thickness, s.thicknessUnits[0]).mm === null) w.thickness = 'Thickness is not a size, will be kept as text';
       if (cost > 0 && mrp > 0 && mrp < cost) w.mrp = 'MRP is below the purchase price';
       const u = E.masters.byName('units', r.unit), q = U.parseNum(r.quantity);
       if (u && q && !e.quantity && U.decimalsOf(q) > u.decimals) e.quantity = u.decimals ? `${u.name} allows up to ${u.decimals} decimal places` : `${u.name} must be a whole number`;
@@ -100,16 +107,17 @@
       else if (codes.get(k).length > 1) w.code = `Same code on rows ${codes.get(k).join(', ')} of the sheet`;
       r.match = matchOf(r, k); if (r.match) take(r.match);
       if (k && !w.code) { const other = E.products.allByCode(k).find(p => same(p) !== same(r)); if (other) w.code = `Code belongs to ${other.name} in the master`; }
+      r.bars = E.barcodes.read(r.barcode).filter(c => { const bad = (bars.get(U.codeKey(c)).length > 1 && `Barcode ${c} is on more than one row`) || E.barcodes.problem([c], r.match ? r.match.id : ''); if (bad) w.barcode = `${bad.replace(/\.$/, '')}, will be left out`; return !bad; });
       const twins = U.clean(r.name) ? names.get(twin(r)) : [];
       if (twins.length > 1) w.name = `Same category, brand and name on rows ${twins.join(', ')} of the sheet`;
-      else if (!r.match && U.clean(r.name) && !U.clean(r.measurement) && master.has(same(r))) w.name = 'A product with this name already exists';
+      else if (!r.match && U.clean(r.name) && !U.clean(r.measurement) && !U.clean(r.thickness) && master.has(same(r))) w.name = 'A product with this name already exists';
       r.errors = e; r.warnings = w;
       r.status = Object.keys(e).length ? 'error' : r.match ? 'exists' : 'new';
     }
     const count = st => rows.filter(r => r.status === st).length;
     const fresh = (kind, key) => [...new Map(rows.filter(r => U.clean(r[key]) && !E.masters.byName(kind, r[key])).map(r => [U.key(r[key]), U.clean(r[key])])).values()];
     // How often each problem occurs, most frequent first: [[text, count]].
-    const tally = k => [...rows.reduce((m, r) => { for (const x of Object.values(r[k])) { const t = x.startsWith('Same code') ? 'Code is used by more than one row' : x.startsWith('Same category') ? 'Same product name on more than one row' : x.startsWith('Code belongs') ? 'Code belongs to a product with another name' : x; m.set(t, (m.get(t) || 0) + 1); } return m; }, new Map())].sort((a, b) => b[1] - a[1]);
+    const tally = k => [...rows.reduce((m, r) => { for (const x of Object.values(r[k])) { const t = x.startsWith('Same code') ? 'Code is used by more than one row' : x.startsWith('Same category') ? 'Same product name on more than one row' : x.startsWith('Code belongs') ? 'Code belongs to a product with another name' : x.endsWith('will be left out') ? 'Barcode is already in use, will be left out' : x; m.set(t, (m.get(t) || 0) + 1); } return m; }, new Map())].sort((a, b) => b[1] - a[1]);
     return { errors: tally('errors'), warnings: tally('warnings'), total: rows.length, new: count('new'), exists: count('exists'), error: count('error'), warn: rows.filter(r => ['new', 'exists'].includes(r.status) && Object.keys(r.warnings).length).length,
       masters: { categories: fresh('categories', 'category'), brands: fresh('brands', 'brand'), units: fresh('units', 'unit') } };
   }
@@ -130,7 +138,8 @@
     const sum = { added: 0, updated: 0, unchanged: 0, left: mode === 'skip' ? count('exists') : 0, errors: count('error') };
     const me = E.auth.user(), cost = E.auth.can('products.costEdit'), ps = E.settings.get('product'), made = {};
     const inSheet = new Set(rows.map(r => U.codeKey(r.code)).filter(Boolean));
-    await E.run(['products', 'moves', 'categories', 'brands', 'units'], async t => {
+    const canBar = E.auth.can('barcodes.manage'), barsOf = (r, had = '') => (canBar && r.bars.length ? [...new Map([...E.barcodes.read(had), ...r.bars].map(c => [U.codeKey(c), c])).values()] : null);
+    await E.run(['products', 'moves', 'categories', 'brands', 'units', 'barcodes'], async t => {
       const c0 = (await t.get('meta', 'counters')) || { id: 'counters', v: {} }; let auto = c0.v.product || 0;
       for (const r of todo) {
         const ids = { categoryId: await E.masters.ensure(t, 'categories', r.category, made), brandId: await E.masters.ensure(t, 'brands', r.brand, made), unitId: await E.masters.ensure(t, 'units', r.unit, made) };
@@ -138,9 +147,9 @@
         if (r.status === 'new') {
           let code = String(r.code).trim();
           if (!code && ps.autoCode) do { code = ps.autoPrefix + String(++auto).padStart(ps.autoDigits, '0'); } while (inSheet.has(U.codeKey(code)) || await t.find('products', 'codeKey', U.codeKey(code)));
-          const rec = E.products.setCode(Object.assign({ id: U.uid(), name: U.clean(r.name), quantity: 0, rack: U.clean(r.rack), purchasePrice: cost ? U.money(num('purchasePrice') || 0) : 0, mrp: U.money(num('mrp') || 0), measurement: U.measure(r.measurement),
+          const thick = U.readThickness(r.thickness, ps.thicknessUnits[0]), rec = E.products.setCode(Object.assign({ id: U.uid(), rev: 1, sellingPrice: num('sellingPrice') === null ? null : U.money(num('sellingPrice')), thickness: thick.text, thickMm: thick.mm, notes: String(r.notes || '').trim(), name: U.clean(r.name), quantity: 0, rack: U.clean(r.rack), purchasePrice: cost ? U.money(num('purchasePrice') || 0) : 0, mrp: U.money(num('mrp') || 0), measurement: U.measure(r.measurement),
             createdAt: U.now(), createdBy: me.name, updatedAt: U.now(), updatedBy: me.name }, ids), code);
-          await t.put('products', rec);
+          await t.put('products', rec); if (barsOf(r)) await E.barcodes.write(t, 'products', rec.id, barsOf(r));
           if (num('quantity') > 0) await E.stock.apply(t, { itemId: rec.id, delta: U.qty(num('quantity')), type: 'OPENING', rate: rec.purchasePrice || null, note: `${source} import` });
           sum.added++;
           continue;
@@ -153,13 +162,17 @@
         if (U.clean(r.measurement)) rec.measurement = U.measure(r.measurement);
         if (cost && num('purchasePrice') !== null) rec.purchasePrice = U.money(num('purchasePrice'));
         if (num('mrp') !== null) rec.mrp = U.money(num('mrp'));
-        const changes = E.audit.diff(cur, rec, ['categoryId', 'brandId', 'name', 'unitId', 'rack', 'code', 'purchasePrice', 'mrp', 'measurement']).map(c => {
+        if (num('sellingPrice') !== null) rec.sellingPrice = U.money(num('sellingPrice'));
+        if (U.clean(r.thickness)) { const x = U.readThickness(r.thickness, ps.thicknessUnits[0]); rec.thickness = x.text; rec.thickMm = x.mm; }
+        if (String(r.notes || '').trim()) rec.notes = String(r.notes).trim();
+        const changes = E.audit.diff(cur, rec, ['categoryId', 'brandId', 'name', 'unitId', 'rack', 'code', 'purchasePrice', 'mrp', 'sellingPrice', 'measurement', 'thickness', 'notes']).map(c => {
           const kind = { categoryId: 'categories', brandId: 'brands', unitId: 'units' }[c.field], key = c.field.replace('Id', '');
           return kind ? { field: key, from: E.masters.name(kind, c.from), to: U.clean(r[key]) } : c;
         });
+        const had = E.barcodes.of(cur.id).join(', '), bc = barsOf(r, had); if (bc && bc.join(', ') !== had) changes.push(...await E.barcodes.write(t, 'products', cur.id, bc));
         const delta = mode === 'all' && num('quantity') !== null ? U.qty(num('quantity') - cur.quantity) : 0;
         if (!changes.length && !delta) { sum.unchanged++; continue; }
-        if (changes.length) { rec.updatedAt = U.now(); rec.updatedBy = me.name; await t.put('products', rec); }
+        if (changes.length) { rec.rev = (cur.rev || 0) + 1; rec.updatedAt = U.now(); rec.updatedBy = me.name; await t.put('products', rec); }
         if (delta) { await E.stock.apply(t, { itemId: cur.id, delta, type: 'ADJUST', note: `${source} import` }); changes.push({ field: 'quantity', from: String(cur.quantity), to: String(num('quantity')) }); }
         await E.audit.write(t, 'Product changed', 'Product', `${rec.name || 'No name'}${rec.code ? ` (${rec.code})` : ''}, from ${source} import`, { entityId: cur.id, changes });
         sum.updated++;
@@ -197,5 +210,5 @@
   }
   const template = () => writeSheet('product-master-blank.xlsx', 'Product Master', productColumns(), []);
 
-  E.importer = { readWorkbook, detect, toRows, check, commit, legacyRows, writeSheet, exportProducts, template };
+  E.importer = { KEYS: FIELDS.map(f => f.key), readWorkbook, detect, toRows, check, commit, legacyRows, writeSheet, exportProducts, template };
 })(window.ERP);

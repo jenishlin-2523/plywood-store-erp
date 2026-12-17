@@ -120,6 +120,34 @@
     return { el, get input() { return parts[0].input; }, get value() { for (let i = 0; i < parts.length; i++) spread(i); return read(); }, set: load, focus: () => parts[0].input.focus() };
   };
 
+  /**
+   * One side of a piece of glass: a number and, for inches, a list with the fractions ¼ ⅜ ½ ⅝ ¾ beside it. "24 3/8", "24⅜" and
+   * "24.375" can also be typed; any other fraction stays in the first box. The value is text that U.parseSize reads.
+   */
+  ui.size = ({ value = '', unit = 'in', label = 'Size', onChange }) => {
+    const el = ui.node(`<span class="size"><input type="text" inputmode="decimal" class="num" dir="ltr" autocomplete="off" aria-label="${esc(label)}"><i data-slot="f"></i></span>`), input = ui.$('input', el);
+    const changed = () => onChange && onChange(api.value);
+    const frac = ui.combo({ label: `${label}, fraction of an inch`, strict: true, clear: false, value: 0, minWidth: 76, options: [{ value: 0, label: '–' }, ...U.FRACTIONS.map(([g, n]) => ({ value: n, label: g, search: U.sizeText(n) }))], onChange: () => { split(); changed(); } });
+    ui.fill(el, { f: frac });
+    /** Moves a fraction that was typed into the list, when it is one of those offered. */
+    const split = () => {
+      if (unit !== 'in') return; const n = U.parseSize(input.value); if (n === null || Number.isNaN(n) || Number.isInteger(n)) return;
+      const whole = Math.floor(n), hit = U.FRACTIONS.find(([, f]) => Math.abs(n - whole - f) < 1e-6); frac.set(hit ? hit[1] : 0); if (hit) input.value = whole ? String(whole) : '';
+    };
+    const api = {
+      el, input,
+      get value() {
+        const n = U.parseSize(input.value), f = unit === 'in' ? +frac.value || 0 : 0; if (!f || Number.isNaN(n)) return input.value.trim();
+        return U.sizeText(Number.isInteger(n ?? 0) ? (n || 0) + f : n);
+      },
+      set(v) { frac.set(0); const n = U.parseSize(v); input.value = typeof v === 'number' && !Number.isNaN(n) ? (unit === 'in' ? U.sizeText(v) : String(U.round(v, 4))) : v; split(); },
+      disable(on) { input.disabled = on; frac.disable(on); },
+      /** Only inches have fractions. Changing the unit keeps the number that was typed. */
+      setUnit(u) { if (u === unit) return; const n = U.parseSize(api.value); unit = u; frac.el.hidden = u !== 'in'; frac.set(0); if (n !== null && !Number.isNaN(n)) api.set(n); },
+    };
+    input.oninput = changed; input.addEventListener('change', () => { split(); changed(); }); frac.el.hidden = unit !== 'in'; api.set(value); return api;
+  };
+
   /** Date field with a typed value and an app-drawn calendar. Value is 'YYYY-MM-DD', '' or 'invalid'. */
   ui.date = ({ name = '', value = '', onChange, label, max, disabled }) => {
     const el = ui.node(`<div class="combo date"><input type="text" autocomplete="off" name="${esc(name)}" placeholder="${esc(E.settings.get('general').dateFormat)}" ${label ? `aria-label="${esc(label)}"` : ''} ${disabled ? 'disabled' : ''}><span class="combo-btn" aria-hidden="true">${ui.icon('calendar')}</span></div>`);

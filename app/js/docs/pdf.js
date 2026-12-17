@@ -15,6 +15,12 @@
   const table = (d, opts) => d.autoTable(Object.assign({ theme: 'plain', margin: { left: 14, right: 14, bottom: 16 }, styles: { font: 'Noto', fontSize: 8.5, textColor: INK, cellPadding: 1.6, lineColor: LINE, lineWidth: 0.1, overflow: 'linebreak' }, headStyles: { fontStyle: 'bold', fillColor: FILL }, footStyles: { fontStyle: 'bold', fillColor: FILL } }, opts));
   const align = cols => Object.fromEntries(cols.map((c, i) => [i, Object.assign({ halign: c.num ? 'right' : 'left' }, c.w ? { cellWidth: c.w } : {})]));
   const headAlign = cols => data => { if (data.section !== 'body' && cols[data.column.index] && cols[data.column.index].num) data.cell.styles.halign = 'right'; };
+  /** Writes a large pale word across every page, over the table, so a copy can never be taken for a real bill. */
+  function watermark(d, text) {
+    const w = d.internal.pageSize.getWidth(), h = d.internal.pageSize.getHeight();
+    for (let i = 1, n = d.getNumberOfPages(); i <= n; i++) { d.setPage(i); d.saveGraphicsState(); d.setGState(new d.GState({ opacity: 0.1 })); d.setFont('Noto', 'bold'); d.setFontSize(74); d.setTextColor(...INK); const half = d.getTextWidth(text) / 2, a = Math.PI / 4; d.text(text, w / 2 - half * Math.cos(a), h / 2 + half * Math.sin(a), { angle: 45 }); d.restoreGraphicsState(); }
+    d.setFont('Noto', 'normal');
+  }
   function pageNumbers(d, left) {
     const n = d.getNumberOfPages(), w = d.internal.pageSize.getWidth(), h = d.internal.pageSize.getHeight();
     for (let i = 1; i <= n; i++) { d.setPage(i); d.setFontSize(7.5); d.setTextColor(...GREY); d.text(left, 14, h - 8); d.text(`Page ${i} of ${n}`, w - 14, h - 8, { align: 'right' }); }
@@ -28,18 +34,18 @@
     d.setFont('Noto', 'bold'); d.setFontSize(13); d.setTextColor(...INK); d.text(p.title, R, top, { align: 'right' });
     y = Math.max(y, c.logo ? 35 : y) + 2; d.setDrawColor(...LINE); d.line(14, y, R, y); y += 6;
 
-    const y0 = y, w = p.party; say(p.partyLabel, { size: 7.5, grey: true, at: 14 }); say(w.name, { bold: true, at: 14, size: 9.5 }); for (const t of [w.address, w.phone, w.gstin && `GSTIN: ${w.gstin}`, w.state]) say(t, { at: 14 });
+    const y0 = y, w = p.party; if (w.name || w.address || w.phone) say(p.partyLabel, { size: 7.5, grey: true, at: 14 }); say(w.name, { bold: true, at: 14, size: 9.5 }); for (const t of [w.address, w.phone, w.gstin && `GSTIN: ${w.gstin}`, w.state]) say(t, { at: 14 });
     let ym = y0; d.setFontSize(8.5); for (const [k, v] of p.meta) { d.setFont('Noto', 'normal'); d.setTextColor(...GREY); d.text(k, R - 70, ym); d.setTextColor(...INK); const l = d.splitTextToSize(String(v), 42); d.text(l, R, ym, { align: 'right' }); ym += l.length * 4.4; }
-    table(d, { startY: Math.max(y, ym) + 2, head: [p.columns.map(k => k.label)], body: p.rows.map(r => p.columns.map(k => (k.key === 'name' && r.detail ? `${r.name}\n${r.detail}` : String(r[k.key] ?? '')))), columnStyles: align(p.columns), didParseCell: headAlign(p.columns) });
+    table(d, { startY: Math.max(y, ym) + 2, head: [...(p.banner ? [[{ content: p.banner, colSpan: p.columns.length, styles: { halign: 'center' } }]] : []), p.columns.map(k => k.label)], body: p.rows.map(r => p.columns.map(k => (k.key === 'name' && r.detail ? `${r.name}\n${r.detail}` : String(r[k.key] ?? '')))), columnStyles: align(p.columns), didParseCell: data => { if (!(p.banner && data.section === 'head' && data.row.index === 0)) headAlign(p.columns)(data); } });
 
     y = d.lastAutoTable.finalY + 5; const need = p.totals.length * 5.2 + 6; if (y + need > 275) { d.addPage(); y = 18; }
     const yt = y; let yr = y + 2;
-    for (const [k, v, s] of p.totals) { d.setFont('Noto', s ? 'bold' : 'normal'); d.setFontSize(s ? 10.5 : 8.5); d.setTextColor(...INK); d.text(k, R - 70, yr); d.text(v, R, yr, { align: 'right' }); yr += s ? 6 : 5; }
+    for (const [k, v, s] of p.totals) { d.setFont('Noto', s ? 'bold' : 'normal'); d.setFontSize(s ? 10.5 : 8.5); d.setTextColor(...INK); const l = d.splitTextToSize(String(k), 42); d.text(l, R - 70, yr); d.text(v, R, yr, { align: 'right' }); yr += (s ? 6 : 5) + (l.length - 1) * 3.8; }
     let yl = yt; if (p.tax) { table(d, { startY: yt - 2, margin: { left: 14, right: W - 14 - 92 }, styles: { font: 'Noto', fontSize: 7.5, textColor: INK, cellPadding: 1.2, lineColor: LINE, lineWidth: 0.1 }, head: [p.tax.columns.map(k => k.label)], body: p.tax.rows.map(r => p.tax.columns.map(k => r[k.key])), columnStyles: align(p.tax.columns), didParseCell: headAlign(p.tax.columns) }); yl = d.lastAutoTable.finalY + 5; }
     y = yl + 1; for (const [k, v] of p.notes) say((k ? k + ': ' : '') + v, { at: 14, w: 92, size: 8 }); say(c.otherDetails, { at: 14, w: 92, size: 8, grey: true });
     y = Math.max(y, yr) + 6; if (y > 262) { d.addPage(); y = 24; }
     if (p.signature) { d.setFont('Noto', 'normal'); d.setFontSize(8.5); d.setTextColor(...INK); d.text(d.splitTextToSize(`For ${c.name}`, 70), R, y, { align: 'right' }); d.text('Authorised signatory', R, y + 18, { align: 'right' }); }
-    say(p.footer, { at: 14, w: 100 }); pageNumbers(d, `${p.title} ${p.no}`); return d;
+    say(p.footer, { at: 14, w: 100 }); if (p.watermark) watermark(d, p.watermark); pageNumbers(d, `${p.title} ${p.no}${p.watermark && !p.banner.startsWith(p.title) ? `, ${p.watermark.toLowerCase()}` : ''}`); return d;
   }
 
   function report(r) {

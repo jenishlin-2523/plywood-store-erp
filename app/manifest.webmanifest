@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "Inventory ERP",
+  "short_name": "Inventory",
+  "description": "Products, stock, purchasing, billing and reports.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f7",
+  "theme_color": "#1f3a5f",
+  "categories": ["business"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New bill", "url": "./#/billing", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Inventory", "url": "./#/inventory", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

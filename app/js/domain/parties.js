@@ -26,8 +26,10 @@
   async function save(kind, id, d) {
     E.auth.need(KIND[kind].perm);
     const f = check(kind, d, id); if (Object.keys(f).length) throw new E.AppError('Check the highlighted fields.', f);
-    const old = id ? E.data.get(kind, id) : null, rec = record(kind, d, old), one = KIND[kind].one;
+    const old = id ? E.data.get(kind, id) : null, rec = record(kind, d, old), one = KIND[kind].one; if (id && !old) throw new E.AppError(`This ${one.toLowerCase()} no longer exists.`);
+    rec.rev = ((old && old.rev) || 0) + 1; rec.updatedBy = E.auth.user().name;
     await E.run([kind], async t => {
+      if (old) E.sameRev(await t.get(kind, id), d.baseRev, one.toLowerCase());
       await t.put(kind, rec);
       await E.audit.write(t, old ? `${one} changed` : `${one} added`, one, rec.name, { entityId: rec.id, changes: old ? E.audit.diff(old, rec, ['name', 'contact', 'phone', 'email', 'address', 'gstin', 'stateCode', 'active']) : [] });
     });

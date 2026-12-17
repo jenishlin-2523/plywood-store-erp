@@ -1,12 +1,13 @@
 /* Sign-in, users, roles and permission checks.
- * Note: in this browser-only prototype these checks guide staff; they are not a security boundary
- * against someone with developer tools. A server must repeat them when the app gets a backend. */
+ * Opened from the shared server, every rule here runs again on the server before anything is saved, so it is a real boundary.
+ * Opened as a file on one computer, the records live in this browser and these checks only guide staff: they cannot stop
+ * someone with developer tools. */
 'use strict';
 (function (E) {
   const U = E.util;
   let me = null;
   const SESSION = () => 'erp-session:' + E.data.name();
-  const ITER = 100000;
+  let ROUNDS = 100000, MIN = 6;                              // the shared server raises both (server/app.js)
 
   /* ---------- password hashing: PBKDF2-HMAC-SHA256, with a plain JS version for pages not on https ---------- */
   const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -51,7 +52,7 @@
     }
     return hex(pbkdf2Js(pass, salt, iter));
   }
-  async function hash(pass) { const salt = crypto.getRandomValues(new Uint8Array(16)); return `pbkdf2$${ITER}$${hex(salt)}$${await derive(pass, salt, ITER)}`; }
+  async function hash(pass) { const salt = crypto.getRandomValues(new Uint8Array(16)); return `pbkdf2$${ROUNDS}$${hex(salt)}$${await derive(pass, salt, ROUNDS)}`; }
   async function verify(pass, stored) { const [, iter, salt, h] = String(stored).split('$'); return !!h && await derive(pass, unhex(salt), +iter) === h; }
 
   /* ---------- session ---------- */
@@ -65,7 +66,11 @@
     const u = E.data.list('users').find(x => x.username === U.key(username));
     if (!u || !await verify(pass, u.pass)) throw new E.AppError('Wrong username or password.');
     if (!u.active) throw new E.AppError('This user has been deactivated. Ask an administrator.');
-    start(Object.assign({}, u, { lastLogin: U.now() }));
+    await signIn(u);
+  }
+  /** Starts the session of a user whose password was checked. `more` changes other fields, such as a stronger hash. */
+  async function signIn(u, more) {
+    start(Object.assign({}, u, more, { lastLogin: U.now() }));
     await E.run(['users'], async t => { await t.put('users', me); await E.audit.write(t, 'Signed in', 'User', me.name); });
   }
   async function logout() { if (me) await E.audit.log('Signed out', 'User', me.name); me = null; sessionStorage.removeItem(SESSION()); }
@@ -74,13 +79,14 @@
 
   /* ---------- first run ---------- */
   async function setup({ name, username, pass }) {
-    if (E.data.count('users')) throw new E.AppError('This device is already set up.');
+    if (E.data.count('users')) throw new E.AppError('This has already been set up. Sign in instead.');
     const f = validateUser({ name, username, pass, roleId: 'super-admin' }, null);
     if (Object.keys(f).length) throw new E.AppError('Check the highlighted fields.', f);
     const user = { id: U.uid(), name: U.clean(name) || U.key(username), username: U.key(username), roleId: 'super-admin', active: true, pass: await hash(pass), createdAt: U.now(), createdBy: 'Setup' };
     await E.run(['users', 'roles', 'units'], async t => {
       for (const r of E.permissions.DEFAULT_ROLES) await t.put('roles', { id: r.id, name: r.name, locked: !!r.locked, perms: [...r.perms] });
       for (const u of E.masters.STARTER_UNITS) await t.put('units', Object.assign({ id: U.uid(), active: true }, u));
+      await t.put('meta', { id: 'schema', v: E.SCHEMA_VERSION });
       await t.put('users', user);
       await E.audit.write(t, 'Device set up', 'System', `${user.name} is the first Super Admin`);
     });
@@ -92,7 +98,7 @@
     const f = {}, username = U.key(d.username);
     if (!/^[a-z0-9._-]{3,30}$/.test(username)) f.username = 'Use 3 to 30 letters, digits, dots or dashes.';
     else if (E.data.list('users').some(u => u.username === username && (!old || u.id !== old.id))) f.username = 'That username is already taken.';
-    if ((!old || d.pass) && String(d.pass || '').length < 6) f.pass = 'Use at least 6 characters.';
+    if ((!old || d.pass) && String(d.pass || '').length < MIN) f.pass = `Use at least ${MIN} characters.`;
     if (!d.roleId) f.roleId = 'Choose a role.';
     return f;
   }
@@ -118,7 +124,7 @@
   }
   async function changeOwnPassword(current, next) {
     if (!await verify(current, me.pass)) throw new E.AppError('Check the highlighted fields.', { current: 'This is not your current password.' });
-    if (String(next).length < 6) throw new E.AppError('Check the highlighted fields.', { next: 'Use at least 6 characters.' });
+    if (String(next || '').length < MIN) throw new E.AppError('Check the highlighted fields.', { next: `Use at least ${MIN} characters.` });
     const u = Object.assign({}, me, { pass: await hash(next) });
     await E.run(['users'], async t => { await t.put('users', u); await E.audit.write(t, 'Password changed', 'User', u.name); });
     me = u;
@@ -151,5 +157,5 @@
   }
 
   E.auth = { user: () => me, can, need, login, logout, resume, setup, saveUser, changeOwnPassword, saveRole, removeRole, isSuper: () => isSuper(me),
-    roleName: u => (role(u) || { name: 'No role' }).name, _start: start, _derive: derive, _pbkdf2Js: (p, s, i) => hex(pbkdf2Js(p, s, i)) };
+    roleName: u => (role(u) || { name: 'No role' }).name, minPass: () => MIN, _rules: (rounds, min) => { ROUNDS = rounds || ROUNDS; MIN = min || MIN; }, _signIn: signIn, _start: start, _end: () => { me = null; sessionStorage.removeItem(SESSION()); }, _hash: hash, _verify: verify, _derive: derive, _pbkdf2Js: (p, s, i) => hex(pbkdf2Js(p, s, i)) };
 })(window.ERP);

@@ -10,7 +10,9 @@
   const unitOf = m => E.masters.name('units', m.unitId);
   /** Name and size, because the same material can be kept in several sizes. */
   const labelOf = m => [m.name, m.measurement].filter(Boolean).join(', ');
-  const materials = () => E.data.list('materials').map(m => Object.assign({}, m, { measurement: m.measurement || '', unit: unitOf(m), allocated: reserved(E.data.list('batches'), m.id), free: U.qty(m.quantity - reserved(E.data.list('batches'), m.id)) })).sort((a, b) => U.natural(a.name, b.name));
+  const full = (m, held) => Object.assign({}, m, { measurement: m.measurement || '', sellingPrice: m.sellingPrice ?? null, notes: m.notes || '', label: labelOf(m), unit: unitOf(m), barcode: E.barcodes.of(m.id).join(', '), allocated: held, free: U.qty(m.quantity - held) });
+  const materials = () => { const b = E.data.list('batches'); return E.data.list('materials').map(m => full(m, reserved(b, m.id))).sort((a, b) => U.natural(a.name, b.name)); };
+  const material = id => { const m = E.data.get('materials', id); return m ? full(m, reserved(E.data.list('batches'), id)) : null; };
   /** Quantity set aside for batches that have not started yet. */
   const reserved = (batches, id, exceptBatch) => U.qty(U.sum(batches.filter(b => b.status === 'allocated' && b.id !== exceptBatch), b => U.sum(b.lines.filter(l => l.materialId === id), l => l.required)));
 
@@ -19,16 +21,21 @@
     const old = id ? E.data.get('materials', id) : null, f = {}, code = String(d.code || '').trim(), name = U.clean(d.name) || code || 'No name', measurement = U.measure(d.measurement === undefined && old ? old.measurement : d.measurement), unit = E.masters.byName('units', d.unit), all = E.data.list('materials');
     if (U.clean(d.name) && all.some(m => m.id !== id && U.key(m.name) === U.key(name) && U.key(m.measurement) === U.key(measurement))) f.name = measurement ? 'This material already exists in this size.' : 'This material already exists.';
     if (code && all.some(m => m.id !== id && m.codeKey === U.codeKey(code))) f.code = 'This code is already used by another material.';
+    const kept = (k, blank) => (d[k] === undefined ? (old ? old[k] : undefined) ?? blank : d[k]), had = old ? E.barcodes.of(id) : [], bars = d.barcode === undefined ? had : E.barcodes.read(d.barcode), clash = E.barcodes.problem(bars, id || '');
+    if (clash) f.barcode = clash; else if (bars.join(', ') !== had.join(', ') && !E.auth.can('barcodes.manage')) f.barcode = 'Your role cannot change barcodes.';
+    const owner = code && E.data.get('barcodes', U.codeKey(code)); if (!f.code && owner && owner.itemId !== id) f.code = 'This is already the barcode of another item.';
+    const sell = U.parseNum(kept('sellingPrice', null)), hsn = U.clean(kept('hsn', '')); if (Number.isNaN(sell) || sell < 0) f.sellingPrice = 'Enter zero or a positive number.';
+    if (hsn && !/^\d{4,8}$/.test(hsn)) f.hsn = 'An HSN code has 4 to 8 digits.';
     if (!unit && U.clean(d.unit)) f.unit = 'Choose a unit from the list.';
     for (const k of ['rate', 'minLevel', 'quantity']) { const n = U.parseNum(d[k]); if (Number.isNaN(n) || n < 0) f[k] = 'Enter zero or a positive number.'; }
     if (Object.keys(f).length) throw new E.AppError('Check the highlighted fields.', f);
     const open = old ? 0 : U.parseNum(d.quantity) || 0; if (open) E.stock.readQty(open, unit ? unit.id : '', { label: 'Opening quantity' });
-    const rec = Object.assign({}, old || { id: U.uid(), quantity: 0, createdAt: U.now() }, { name, measurement, unitId: unit ? unit.id : '', rate: M(U.parseNum(d.rate) || 0), minLevel: U.parseNum(d.minLevel) || 0, location: U.clean(d.location), active: d.active === undefined ? true : !!d.active, updatedAt: U.now(), updatedBy: E.auth.user().name });
+    const rec = Object.assign({}, old || { id: U.uid(), quantity: 0, createdAt: U.now() }, { name, measurement, unitId: unit ? unit.id : '', rate: M(U.parseNum(d.rate) || 0), minLevel: U.parseNum(d.minLevel) || 0, sellingPrice: sell === null ? null : M(sell), taxRateId: kept('taxRateId', ''), hsn, notes: String(kept('notes', '')).trim(), rev: ((old && old.rev) || 0) + 1, location: U.clean(d.location), active: d.active === undefined ? true : !!d.active, updatedAt: U.now(), updatedBy: E.auth.user().name });
     E.products.setCode(rec, code);
-    await E.run(['materials', 'materialMoves'], async t => {
-      if (old) rec.quantity = (await t.get('materials', id)).quantity;
-      await t.put('materials', rec);
-      await E.audit.write(t, old ? 'Raw material changed' : 'Raw material added', 'Raw material', name, { entityId: rec.id, changes: old ? E.audit.diff(old, rec, ['name', 'measurement', 'code', 'unitId', 'rate', 'minLevel', 'location', 'active']) : [] });
+    await E.run(['materials', 'materialMoves', 'barcodes'], async t => {
+      if (old) { const cur = await t.get('materials', id); E.sameRev(cur, d.baseRev, 'raw material'); rec.quantity = cur.quantity; rec.rev = (cur.rev || 0) + 1; }
+      await t.put('materials', rec); const bc = bars.join(', ') !== had.join(', ') ? await E.barcodes.write(t, 'materials', rec.id, bars) : [];
+      await E.audit.write(t, old ? 'Raw material changed' : 'Raw material added', 'Raw material', name, { entityId: rec.id, changes: old ? E.audit.diff(old, rec, ['name', 'measurement', 'code', 'unitId', 'rate', 'sellingPrice', 'minLevel', 'taxRateId', 'hsn', 'location', 'notes', 'active']).concat(bc) : [] });
       if (open) await E.stock.apply(t, { kind: 'materials', itemId: rec.id, delta: open, type: 'OPENING', rate: rec.rate || null, note: 'Opening stock' });
     });
     return rec;
@@ -139,5 +146,5 @@
     });
   }
 
-  E.production = { STATUS, materials, saveMaterial, moveMaterial, saveBom, requirement, plan, allocate, start: startBatch, complete, cancel, batches: () => E.data.list('batches').sort((a, b) => b.at - a.at) };
+  E.production = { STATUS, materials, material, reserved, labelOf, saveMaterial, moveMaterial, saveBom, requirement, plan, allocate, start: startBatch, complete, cancel, batches: () => E.archive.seen('batches').sort((a, b) => b.at - a.at) };
 })(window.ERP);

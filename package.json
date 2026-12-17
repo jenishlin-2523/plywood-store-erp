@@ -1,0 +1,13 @@
+{
+  "name": "inventory-erp",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Inventory, purchasing, billing and reports, with a shared database for several devices",
+  "main": "server/index.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "check": "node --disable-warning=ExperimentalWarning server/index.js --check",
+    "test": "python -X utf8 test_app.py && python -X utf8 test_features.py && python -X utf8 test_server.py"
+  }
+}

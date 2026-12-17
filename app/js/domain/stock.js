@@ -6,6 +6,7 @@
   const TYPES = {
     OPENING: 'Opening stock', PURCHASE: 'Goods receipt', RECEIVE: 'Stock received', SALE: 'Sale', SALE_RETURN: 'Sales return', PURCHASE_RETURN: 'Purchase return',
     DEFECT: 'Defect stock', ISSUE: 'Stock issued', ADJUST: 'Adjustment', TRANSFER: 'Rack transfer', PRODUCED: 'Finished goods', CONSUMED: 'Issued to production', UNUSED: 'Returned from production',
+    SALE_CANCEL: 'Bill cancelled', CUT: 'Glass cutting', CUT_CANCEL: 'Cutting cancelled',
   };
   let seq = 0;
 
@@ -18,7 +19,7 @@
     const p = await t.get(kind, itemId);
     if (!p || p.deletedAt) throw new E.AppError('This item no longer exists. Reload and try again.');
     const before = p.quantity, after = U.qty(before + delta), unit = E.masters.name('units', p.unitId), name = p.name || 'No name';
-    if (after < 0 && delta < 0 && !(kind === 'products' && E.settings.get('inventory').allowNegative)) throw new E.AppError(`Not enough stock of ${name}. Available: ${E.fmt.qty(before)} ${unit}.`);
+    if (after < 0 && delta < 0 && !((kind === 'products' || type === 'SALE') && E.settings.get('inventory').allowNegative)) throw new E.AppError(`Not enough stock of ${name}. Available: ${E.fmt.qty(before)} ${unit}.`);
     const me = E.auth.user(), rec = Object.assign({}, p, patch, { quantity: after, updatedAt: U.now(), updatedBy: me ? me.name : 'System' });
     await t.put(kind, rec);
     if (delta < 0 && (kind === 'products' ? statusOf(rec) !== 'ok' : after <= (p.minLevel || 0))) { t.low = t.low || new Map(); t.low.set(itemId, { kind, id: itemId }); }

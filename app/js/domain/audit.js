@@ -12,6 +12,10 @@
     },
     log: (action, entity, detail, extra) => E.run([], t => E.audit.write(t, action, entity, detail, extra)),
   };
+  /** Stops a save when somebody else changed the same record after it was opened. `base` is the revision the form was opened with. */
+  E.sameRev = (cur, base, what) => {
+    if (base !== undefined && base !== null && cur && (cur.rev || 0) !== base) throw new E.AppError(`${cur.updatedBy || 'Someone'} changed this ${what} while you had it open, so your changes were not saved. Open it again to see the new details.`);
+  };
   /** Transaction that always includes the audit and meta stores. */
   E.run = async (stores, work) => {
     let t; const res = await E.data.tx([...new Set([...stores, 'audit', 'meta'])], api => { t = api; return work(api); });

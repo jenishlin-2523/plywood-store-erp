@@ -8,7 +8,7 @@
     const low = list.filter(p => E.stock.statusOf(p) !== 'ok'), out = low.filter(p => p.quantity <= 0).length;
     E.page({ title: 'Dashboard', sub: F.date(today), refresh: () => E.router.refresh(), actions: [can('billing.create') && { label: 'New bill', href: '#/billing', primary: true }, can('purchases.receive') && { label: 'Receive goods', href: '#/purchases/receipts/new' }] });
 
-    const inv = E.data.list('invoices'), ret = E.data.list('salesReturns'), grn = E.data.list('grns'), pret = E.data.list('purchaseReturns');
+    const inv = E.sales.live(), ret = E.archive.seen('salesReturns'), grn = E.purchases.receipts(), pret = E.purchases.returns();
     const total = (docs, test) => U.sum(docs.filter(d => test(d.date)), d => d.totals.total), isToday = d => d === today, isMonth = d => d.startsWith(month);
     const fig = (label, value, note, href) => `<${href ? `a href="${href}"` : 'div'}><span>${label}</span><b>${value}</b><small>${note || '&nbsp;'}</small></${href ? 'a' : 'div'}>`;
     const figures = [
@@ -28,7 +28,7 @@
     const row = ui.node('<div class="cols"></div>');
     if (can('sales.view') && inv.length) {
       const days = Array.from({ length: 7 }, (_, i) => { const d = U.addDays(today, i - 6); return { d, v: total(inv, x => x === d) - total(ret, x => x === d), n: inv.filter(x => x.date === d).length }; }), max = Math.max(...days.map(x => x.v), 1);
-      const modes = ['Cash', 'Card', 'UPI', 'Credit'].map(m => [m, U.sum(inv.filter(i => isToday(i.date) && i.mode === m), i => i.totals.total)]).filter(x => x[1]);
+      const modes = E.sales.MODES.map(m => [m, U.sum(inv.filter(i => isToday(i.date) && i.mode === m), i => i.totals.total)]).filter(x => x[1]);
       const p = ui.node(`<section class="panel"><header><h2>Sales, last 7 days</h2><span class="muted">${F.money0(U.sum(days, x => x.v))} after returns</span></header><div class="pad">
         <div class="bars" role="img" aria-label="${esc(days.map(x => `${F.date(x.d)}: ${F.money0(x.v)}`).join('. '))}">${days.map((x, i) => { const h = Math.max(0, x.v) / max * 124; return `<div data-tip="${esc(`${F.date(x.d)}: ${F.money(x.v)}, ${U.plural(x.n, 'bill')}`)}" style="--h:${h}px"><i style="height:${h}px"></i>${x.v > 0 && (x.v === max || i === 6) ? `<em>${F.money0(x.v)}</em>` : ''}</div>`; }).join('')}</div>
         <div class="bar-x">${days.map((x, i) => `<span>${i === 6 ? 'Today' : U.fromIso(x.d).toLocaleDateString('en-IN', { weekday: 'short' })}</span>`).join('')}</div>

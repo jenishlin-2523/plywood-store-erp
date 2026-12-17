@@ -4,23 +4,12 @@
  *   E.data.list(store) / E.data.get(store, id)   read from the in-memory copy
  *   E.data.tx(stores, async t => {...})          read fresh rows and write, all or nothing
  *
- * To move to a server later, re-implement open(), tx(), dump() and restore() against its API.
- * Nothing above this layer knows where the data lives.
+ * When the app is opened from the shared server, data/remote.js sends every save there and refuses tx() and restore(), and this
+ * file only keeps the copy used for reading. On the server, server/store.js offers the same calls over SQLite.
  */
 'use strict';
 (function (E) {
-  const VERSION = 2;                                       // 2: products may share a code
-  // store name -> indexes. Every store is keyed by "id".
-  const SCHEMA = {
-    meta: [], companyVersions: [], users: [['username', { unique: true }]], roles: [],
-    categories: [], brands: [], units: [],
-    products: [['codeKey', {}]], stockLevels: [], moves: [['itemId', {}]],
-    suppliers: [], customers: [],
-    purchaseOrders: [['no', { unique: true }]], grns: [['no', { unique: true }]], purchaseReturns: [['no', { unique: true }]],
-    invoices: [['no', { unique: true }]], salesReturns: [['no', { unique: true }]], payments: [['no', { unique: true }]],
-    materials: [['codeKey', { unique: true }]], materialMoves: [['itemId', {}]], boms: [], batches: [['no', { unique: true }]],
-    audit: [],
-  };
+  const VERSION = E.SCHEMA_VERSION, SCHEMA = E.SCHEMA;
   const STORES = Object.keys(SCHEMA);
   const cache = {};
   STORES.forEach(s => { cache[s] = new Map(); });
@@ -104,6 +93,27 @@
     });
   }
 
+  /**
+   * Copies rows that came from the server into this browser, in one transaction. Nothing is sent anywhere.
+   * full: replace everything. memory: stores that are kept while the page is open and never written to the disk. clear: stores to empty first.
+   * When the disk is full the page still works, because what is read comes from memory. The copy then catches up at the next start.
+   */
+  async function mirror({ full = false, put = {}, del = {}, memory = [], clear = [] }) {
+    await new Promise((res, rej) => {
+      const t = conn.transaction(STORES, 'readwrite'); t.oncomplete = res; t.onabort = () => rej(t.error || new Error('The copy could not be saved.'));
+      for (const s of STORES) {
+        const os = t.objectStore(s); if (full || clear.includes(s)) os.clear(); if (memory.includes(s)) continue;
+        for (const id of del[s] || []) os.delete(id);
+        for (const r of put[s] || []) os.put(r);
+      }
+    }).catch(e => console.warn('The copy on this device could not be saved:', e.message));
+    for (const s of STORES) {
+      if (full || clear.includes(s)) cache[s] = new Map();
+      for (const id of del[s] || []) cache[s].delete(id);
+      for (const r of put[s] || []) cache[s].set(r.id, r);
+    }
+  }
+
   async function dump() {
     const out = {};
     for (const s of STORES) out[s] = [...cache[s].values()];
@@ -141,7 +151,7 @@
   }
 
   E.data = {
-    STORES, open, tx, dump, restore, reload: loadAll, legacyExists, readLegacy,
+    STORES, open, tx, dump, restore, mirror, reload: loadAll, legacyExists, readLegacy,
     name: () => dbName,
     list: s => [...cache[s].values()],
     get: (s, id) => cache[s].get(id),

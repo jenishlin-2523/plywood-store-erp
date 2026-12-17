@@ -4,7 +4,7 @@
   const ui = E.ui, U = E.util, esc = U.esc, F = E.fmt, $ = ui.$, ALL = E.products.FIELDS, MAIN = ALL.filter(f => !f.extra);
 
   E.route('products/import', root => {
-    let FIELDS = MAIN;                                 // Measurement joins these when the sheet has it
+    let FIELDS = MAIN;                                 // Measurement, Thickness, Selling price, Barcode and Notes join these when the sheet has them
     let rows = null, source = '', mode = 'skip', show = '', sum = null, fileName = '';
     const back = { id: 'discard', label: 'Discard', onClick: () => E.router.leave('#/products') };
 
@@ -12,7 +12,7 @@
     async function pickFile() {
       rows = null; FIELDS = MAIN; root.innerHTML = '';
       E.page({ title: 'Import products', sub: 'Step 1 of 3: choose the Excel file', back: '#/products', actions: [{ id: 'template', label: 'Download blank sheet', onClick: () => E.importer.template() }] });
-      const el = ui.node(`<section class="drop"><h2>Drop your Excel file here</h2><p class="muted">Columns: ${MAIN.map(f => f.label).join(', ')}.<br>A Measurement or Size column is read too, if the sheet has one.</p><label class="btn primary">Choose file<input type="file" accept=".xlsx,.xls,.xlsm,.csv" hidden></label><p class="muted">Nothing is saved until you confirm in step 3.</p></section>`);
+      const el = ui.node(`<section class="drop"><h2>Drop your Excel file here</h2><p class="muted">Columns: ${MAIN.map(f => f.label).join(', ')}.<br>${ALL.filter(f => f.extra).map(f => f.label).join(', ').replace(/, ([^,]*)$/, ' and $1')} columns are read too, if the sheet has them.</p><label class="btn primary">Choose file<input type="file" accept=".xlsx,.xls,.xlsm,.csv" hidden></label><p class="muted">Nothing is saved until you confirm in step 3.</p></section>`);
       const input = $('input', el); input.onchange = () => { if (input.files[0]) read(input.files[0]); input.value = ''; };
       el.ondragover = e => { e.preventDefault(); el.classList.add('over'); }; el.ondragleave = () => el.classList.remove('over'); el.ondrop = e => { e.preventDefault(); el.classList.remove('over'); if (e.dataTransfer.files[0]) read(e.dataTransfer.files[0]); };
       root.append(el);
@@ -64,11 +64,11 @@
       $('[data-fill]', bar).onclick = () => { const k = fieldBox.value, v = U.clean(valBox.value); if (!v) { ui.toast('Enter the value to fill in.', 'bad'); return; } const hit = rows.filter(r => !U.clean(r[k])); hit.forEach(r => { r[k] = v; }); redo(); ui.toast(hit.length ? `${U.plural(hit.length, 'blank cell')} filled` : 'There are no blank cells in that column.', hit.length ? 'ok' : ''); };
 
       const cls = (r, k) => (r.errors[k] ? 'e' : r.warnings[k] ? 'w' : '');
-      const cell = f => ({ key: f.key, label: f.label, width: { category: 142, brand: 96, quantity: 80, unit: 56, rack: 62, code: 92, purchasePrice: 114, mrp: 76, measurement: 150 }[f.key], sort: r => (f.num ? U.parseNum(r[f.key]) : r[f.key]), html: (r, i) => `<input type="text" class="cell ${f.num ? 'num' : ''}" data-n="${r.id}" data-k="${f.key}" aria-label="${f.label}, S.NO ${i + 1}" autocomplete="off" value="${esc(r[f.key])}">` });
+      const cell = f => ({ key: f.key, label: f.label, width: { category: 142, brand: 96, quantity: 80, unit: 56, rack: 62, code: 92, purchasePrice: 114, mrp: 76, measurement: 150, thickness: 92, sellingPrice: 100, barcode: 140, notes: 190 }[f.key], sort: r => (f.num ? U.parseNum(r[f.key]) : r[f.key]), html: (r, i) => `<input type="text" class="cell ${f.num ? 'num' : ''}" data-n="${r.id}" data-k="${f.key}" aria-label="${f.label}, S.NO ${i + 1}" autocomplete="off" value="${esc(r[f.key])}">` });
       rows.forEach((r, i) => { r.id = 'r' + i; });
       const table = ui.table({ sheet: true, pageSize: 100, rows: () => rows.filter(r => !show || (show === 'warn' ? ['new', 'exists'].includes(r.status) && Object.keys(r.warnings).length : r.status === show)),
         columns: [{ key: 'n', label: 'S.NO', width: 62, num: true, html: (r, i) => i + 1 }, ...FIELDS.map(cell)], empty: () => ui.empty('No rows here', show === 'error' ? 'Every row is ready to import.' : 'Choose another group of rows above.') });
-      table.el.classList.add('import'); table.el.classList.toggle('wide', FIELDS.length > MAIN.length);
+      table.el.classList.add('import'); const more = { measurement: 40, thickness: 92, sellingPrice: 100, barcode: 140, notes: 190 }; table.el.style.setProperty('--sheet', `${1066 + U.sum(FIELDS.filter(f => f.extra), f => more[f.key] || 0)}px`);
       const paint = () => ui.$$('tbody tr[data-id]', table.el).forEach(tr => { const r = rows.find(x => x.id === tr.dataset.id); if (!r) return; FIELDS.forEach((f, i) => { const td = tr.children[i + 1]; td.className = `${f.num ? 'num ' : ''}${cls(r, f.key)}`; td.title = r.errors[f.key] || r.warnings[f.key] || ''; }); });
       const draw = () => {
         const n = sum.new + (mode === 'skip' ? 0 : sum.exists), m = sum.masters, list = (a, one, many) => (a.length ? `${U.plural(a.length, one, many)}: ${a.slice(0, 8).join(', ')}${a.length > 8 ? ' and more' : ''}` : '');

@@ -15,7 +15,23 @@
       return { productId: p.id, name: p.name, code: p.code || '', unit: p.unit, hsn: E.tax.hsnFor(p), qty, price: M(price), taxRate: E.tax.cfg().enabled ? +l.taxRate || 0 : 0, poLine: l.poLine ?? null };
     });
   }
-  const quote = (lines, supplier) => E.tax.calc(lines.map(l => ({ qty: +U.parseNum(l.qty) || 0, price: +U.parseNum(l.price) || 0, taxRate: E.tax.cfg().enabled ? +l.taxRate || 0 : 0 })), { interState: E.tax.cfg().enabled && E.tax.isInterState(supplier && supplier.stateCode) });
+  /** Transport, loading and other charges on an order or a receipt: [{ name, amount, taxRate }]. Lines without an amount are passed over. */
+  function readCharges(list) {
+    return (list || []).filter(c => U.parseNum(c.amount) !== null && U.parseNum(c.amount) !== 0).map(c => {
+      const amount = U.parseNum(c.amount), name = U.clean(c.name) || 'Other charges';
+      if (Number.isNaN(amount) || amount < 0) throw new E.AppError(`The amount of “${name}” must be a number, zero or more.`);
+      return { name, amount: M(amount), taxRate: E.tax.cfg().enabled ? +c.taxRate || 0 : 0 };
+    });
+  }
+  const num = v => +U.parseNum(v) || 0;
+  /** Totals of an order or receipt. Charges are taxed like lines and come back separately; totals.goods and totals.charges are both before tax. */
+  function quote(lines, supplier, charges = []) {
+    const on = E.tax.cfg().enabled, rate = x => (on ? +x.taxRate || 0 : 0), extra = charges.filter(c => num(c.amount) > 0);
+    const q = E.tax.calc([...lines.map(l => ({ qty: num(l.qty), price: num(l.price), taxRate: rate(l) })), ...extra.map(c => ({ qty: 1, price: num(c.amount), taxRate: rate(c) }))], { interState: on && E.tax.isInterState(supplier && supplier.stateCode) });
+    const own = q.lines.slice(0, lines.length), more = q.lines.slice(lines.length);
+    q.lines = own; q.charges = extra.map((c, i) => Object.assign({ name: U.clean(c.name) || 'Other charges', amount: num(c.amount), taxRate: rate(c) }, U.pick(more[i], ['taxable', 'cgst', 'sgst', 'igst', 'tax', 'total'])));
+    q.totals.goods = M(U.sum(own, l => l.taxable)); q.totals.charges = M(U.sum(more, l => l.taxable)); return q;
+  }
   const amounts = (rows, q) => rows.map((r, i) => Object.assign({}, r, U.pick(q.lines[i], ['taxable', 'cgst', 'sgst', 'igst', 'tax', 'total'])));
   function supplierOf(id) { if (!id) return { id: '', name: 'No supplier' }; const s = E.data.get('suppliers', id); if (!s) throw new E.AppError('Choose a supplier.', { supplier: 'Choose a supplier.' }); return s; }
 
@@ -26,9 +42,10 @@
     if (old && !['draft', 'open'].includes(old.status)) throw new E.AppError('Goods have already been received on this order, so it can no longer be edited.');
     if (!U.validIso(d.date)) throw new E.AppError('Enter the order date.', { date: 'Enter a valid date.' });
     if (d.expected && d.expected < d.date) throw new E.AppError('The expected date is before the order date.', { expected: 'This is before the order date.' });
-    const rows = readLines(d.lines), q = quote(rows, s), me = E.auth.user();
+    const rows = readLines(d.lines), q = quote(rows, s, readCharges(d.charges)), me = E.auth.user();
     return E.run(['purchaseOrders'], async t => {
-      const rec = Object.assign({}, old || { id: U.uid(), no: await E.settings.nextNo(t, 'po', d.date), at: U.now(), by: me.name }, { date: d.date, expected: d.expected || '', companyVersionId: E.settings.company().versionId, supplierId: s.id, supplier: Object.assign(E.parties.snapshot(s), { contact: s.contact || '' }),
+      const cur = old ? await t.get('purchaseOrders', id) : null; if (old) { E.sameRev(cur, d.baseRev, 'order'); if (!['draft', 'open'].includes(cur.status)) throw new E.AppError('Goods have already been received on this order, so it can no longer be edited.'); }
+      const rec = Object.assign({}, cur || { id: U.uid(), no: await E.settings.nextNo(t, 'po', d.date), at: U.now(), by: me.name }, { rev: ((cur && cur.rev) || 0) + 1, updatedBy: me.name, date: d.date, expected: d.expected || '', ref: U.clean(d.ref), charges: q.charges, companyVersionId: E.settings.company().versionId, supplierId: s.id, supplier: Object.assign(E.parties.snapshot(s), { contact: s.contact || '' }),
         lines: amounts(rows, q).map(l => Object.assign(l, { received: 0 })), totals: q.totals, byRate: q.byRate, interState: q.interState, taxOn: E.tax.cfg().enabled, note: String(d.note || '').trim(), status: place ? 'open' : 'draft' });
       await t.put('purchaseOrders', rec);
       await E.audit.write(t, old ? 'Purchase order changed' : 'Purchase order created', 'Purchase order', `${rec.no}, ${s.name}, ${E.fmt.money(rec.totals.total)}${place ? '' : ', draft'}`, { entityId: rec.id });
@@ -39,7 +56,7 @@
   async function endOrder(id) {
     E.auth.need('purchases.order');
     return E.run(['purchaseOrders'], async t => {
-      const o = await t.get('purchaseOrders', id);
+      const o = await t.get('purchaseOrders', id); if (!o) throw new E.AppError('This order no longer exists.');
       if (!['draft', 'open', 'part'].includes(o.status)) throw new E.AppError('This order is already finished.');
       const status = o.status === 'part' ? 'closed' : 'cancelled';
       await t.put('purchaseOrders', Object.assign({}, o, { status }));
@@ -56,7 +73,7 @@
     if (d.updateCost) E.auth.need('products.costEdit');
     const billNo = U.clean(d.billNo);
     if (billNo && s.id && E.data.list('grns').some(g => g.supplierId === s.id && U.key(g.billNo) === U.key(billNo) && E.fy.startOf(g.date) === E.fy.startOf(d.date))) throw new E.AppError(`Bill ${billNo} from ${s.name} has already been entered.`, { billNo: 'This bill has already been entered.' });
-    const rows = readLines(d.lines), q = quote(rows, s), me = E.auth.user();
+    const rows = readLines(d.lines), q = quote(rows, s, readCharges(d.charges)), me = E.auth.user();
     return E.run(['grns', 'purchaseOrders', 'products', 'moves'], async t => {
       const id = U.uid(), no = await E.settings.nextNo(t, 'grn', d.date), po = d.poId ? await t.get('purchaseOrders', d.poId) : null;
       if (d.poId && (!po || !['open', 'part'].includes(po.status))) throw new E.AppError('This purchase order is not open for receiving.');
@@ -69,12 +86,12 @@
         const p = await E.stock.apply(t, { itemId: l.productId, delta: l.qty, type: 'PURCHASE', rate: l.price, refNo: no, refId: id, note: `${s.name}${billNo ? `, bill ${billNo}` : ''}`, patch: d.updateCost && l.price > 0 ? { purchasePrice: l.price } : undefined });
         lines.push(Object.assign(l, { rack: p.rack, returned: 0 }));
       }
-      const rec = { id, no, at: U.now(), date: d.date, companyVersionId: E.settings.company().versionId, poId: po ? po.id : '', poNo: po ? po.no : '', supplierId: s.id, supplier: E.parties.snapshot(s), billNo, billDate: d.billDate || '', lines, totals: q.totals, byRate: q.byRate,
+      const rec = { id, no, at: U.now(), date: d.date, companyVersionId: E.settings.company().versionId, poId: po ? po.id : '', poNo: po ? po.no : '', supplierId: s.id, supplier: E.parties.snapshot(s), billNo, billDate: d.billDate || '', lines, charges: q.charges, totals: q.totals, byRate: q.byRate,
         interState: q.interState, taxOn: E.tax.cfg().enabled, paid: 0, refunded: 0, returnedTotal: 0, note: String(d.note || '').trim(), by: me.name };
       await t.put('grns', rec);
       if (po) {
         const pl = po.lines.map((x, i) => Object.assign({}, x, { received: U.qty(x.received + U.sum(lines.filter(l => l.poLine === i), l => l.qty)) }));
-        await t.put('purchaseOrders', Object.assign({}, po, { lines: pl, status: pl.every(x => x.received >= x.qty) ? 'received' : 'part' }));
+        await t.put('purchaseOrders', Object.assign({}, po, { rev: (po.rev || 0) + 1, updatedBy: me.name, lines: pl, status: pl.every(x => x.received >= x.qty) ? 'received' : 'part' }));
       }
       await E.audit.write(t, 'Goods received', 'Goods receipt', `${no}, ${s.name}, ${U.plural(lines.length, 'item')}, ${E.fmt.money(rec.totals.total)}${d.updateCost ? ', purchase prices updated' : ''}`, { entityId: id });
       return rec;
@@ -85,7 +102,7 @@
   async function createReturn(grnId, { qtys, reason }) {
     E.auth.need('purchases.return');
     return E.run(['purchaseReturns', 'grns', 'products', 'moves'], async t => {
-      const g = await t.get('grns', grnId), lines = [];
+      const g = await t.get('grns', grnId), lines = []; if (!g) throw new E.AppError('This receipt no longer exists.');
       g.lines.forEach((l, i) => {
         const v = U.parseNum(qtys[i]), left = U.qty(l.qty - l.returned); if (!v) { if (Number.isNaN(v)) throw new E.AppError(`Enter a valid quantity for ${l.name}.`); return; }
         if (v < 0) throw new E.AppError(`Enter a valid quantity for ${l.name}.`);
@@ -106,8 +123,12 @@
 
   const balance = g => M(g.totals.total - g.returnedTotal - g.paid + g.refunded);
   const statusOf = g => (balance(g) > 0 ? (g.paid > 0 ? 'part' : 'due') : balance(g) < 0 ? 'credit' : g.paid > 0 ? 'paid' : g.returnedTotal > 0 ? 'returned' : 'paid');
-  const newest = s => E.data.list(s).sort((a, b) => b.at - a.at);
-  E.purchases = { PO_STATUS, PAY_STATUS: { paid: ['Paid', 'ok'], part: ['Part paid', 'warn'], due: ['Not paid', 'bad'], returned: ['Returned', ''], credit: ['Supplier owes you', 'info'] }, quote, saveOrder, endOrder, createReceipt, createReturn, balance, statusOf,
+  const newest = s => E.archive.seen(s).sort((a, b) => b.at - a.at);
+  /** Lines still to come on orders that are open for receiving. */
+  const pending = () => newest('purchaseOrders').filter(o => ['open', 'part'].includes(o.status)).flatMap(o => o.lines.map((l, i) => ({ order: o, i, line: l, ordered: l.qty, received: l.received || 0, pending: U.qty(l.qty - (l.received || 0)) })).filter(x => x.pending > 0));
+  /** Every receipt of one product, newest first. */
+  const historyOf = productId => newest('grns').flatMap(g => g.lines.filter(l => l.productId === productId).map(l => ({ grn: g, line: l })));
+  E.purchases = { pending, historyOf, PO_STATUS, PAY_STATUS: { paid: ['Paid', 'ok'], part: ['Part paid', 'warn'], due: ['Not paid', 'bad'], returned: ['Returned', ''], credit: ['Supplier owes you', 'info'] }, quote, saveOrder, endOrder, createReceipt, createReturn, balance, statusOf,
     orders: () => newest('purchaseOrders'), receipts: () => newest('grns'), returns: () => newest('purchaseReturns') };
 
   /* ---------- payments ---------- */
@@ -125,7 +146,7 @@
     date = date || U.isoDate();
     if (!U.validIso(date) || date > U.isoDate()) throw new E.AppError('Enter a valid payment date.', { date: 'Enter today or an earlier date.' });
     return E.run([store, 'payments'], async t => {
-      const doc = await t.get(store, refId), bal = (sale ? E.sales : E.purchases).balance(doc), back = bal < 0;
+      const doc = await t.get(store, refId); if (!doc) throw new E.AppError('This document no longer exists.'); const bal = (sale ? E.sales : E.purchases).balance(doc), back = bal < 0;
       if (!bal) throw new E.AppError('Nothing is due on this document.');
       if (amt > Math.abs(bal) + 0.004) throw new E.AppError(`Only ${E.fmt.money(Math.abs(bal))} is due.`, { amount: `Only ${E.fmt.money(Math.abs(bal))} is due.` });
       await t.put(store, Object.assign({}, doc, back ? { refunded: M(doc.refunded + amt) } : { paid: M(doc.paid + amt) }));

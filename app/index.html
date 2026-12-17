@@ -5,29 +5,38 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Inventory ERP</title>
 <meta name="description" content="Products, stock, purchasing, billing and reports.">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Inventory">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231f3a5f%22/%3E%3Cpath d=%22M8 7v18M24 7v18M8 12h16M8 19h16%22 stroke=%22white%22 stroke-width=%222.500%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/print.css">
 <style id="printPage"></style>
 </head>
 <body>
+<div id="splash" class="splash" role="status"><img src="icons/icon-192.png" width="96" height="96" alt=""><span>Opening</span></div>
 <section id="login" class="login" hidden></section>
 
 <div id="app" class="app" hidden>
   <aside class="side" id="side">
     <div class="brand"><span class="logo" data-company-logo></span><b data-company-name dir="auto"></b></div>
     <nav id="nav" aria-label="Main"></nav>
+    <button type="button" class="btn install" id="install" hidden>Install app</button>
   </aside>
   <div class="scrim" id="scrim" hidden></div>
   <div class="main">
     <header class="top">
       <button type="button" class="btn icon menu" id="menuBtn" aria-label="Open menu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <b class="top-name" data-company-name dir="auto"></b>
+      <span class="net" id="net" hidden></span>
       <span class="fy" id="fy"></span>
       <button type="button" class="me" id="me" title="Change password"><b id="meName"></b><span id="meRole"></span></button>
       <button type="button" class="btn" id="logout">Sign out</button>
     </header>
     <div class="demo-bar" id="demoBar" hidden>Sample data for trying the app. Nothing here is a real record, and it is kept apart from your own data.</div>
+    <div class="offline-bar" id="notice" role="status" hidden></div>
     <div class="page-h" id="pageHead"></div>
     <nav class="tabs" id="tabs" aria-label="Section" hidden></nav>
     <main id="view" class="view"></main>
@@ -48,6 +57,7 @@
 <!-- Core and data access -->
 <script src="js/core/util.js" defer></script>
 <script src="js/core/fmt.js" defer></script>
+<script src="js/data/schema.js" defer></script>
 <script src="js/data/db.js" defer></script>
 <!-- Business rules: no screen code here -->
 <script src="js/domain/permissions.js" defer></script>
@@ -56,15 +66,23 @@
 <script src="js/domain/auth.js" defer></script>
 <script src="js/domain/masters.js" defer></script>
 <script src="js/domain/stock.js" defer></script>
+<script src="js/domain/barcodes.js" defer></script>
 <script src="js/domain/products.js" defer></script>
 <script src="js/domain/importer.js" defer></script>
 <script src="js/domain/tax.js" defer></script>
 <script src="js/domain/parties.js" defer></script>
+<script src="js/domain/glass.js" defer></script>
 <script src="js/domain/sales.js" defer></script>
 <script src="js/domain/purchases.js" defer></script>
 <script src="js/domain/production.js" defer></script>
+<script src="js/domain/rough.js" defer></script>
+<script src="js/domain/archive.js" defer></script>
 <script src="js/domain/reports.js" defer></script>
 <script src="js/domain/backup.js" defer></script>
+<script src="js/domain/migrate.js" defer></script>
+<script src="js/domain/ops.js" defer></script>
+<!-- Only does something when the page comes from the shared server -->
+<script src="js/data/remote.js" defer></script>
 <!-- Interface toolkit and documents -->
 <script src="js/ui/base.js" defer></script>
 <script src="js/ui/pickers.js" defer></script>
@@ -73,9 +91,12 @@
 <script src="js/ui/lowstock.js" defer></script>
 <script src="js/docs/documents.js" defer></script>
 <script src="js/docs/pdf.js" defer></script>
+<script src="js/docs/labels.js" defer></script>
 <!-- Screens -->
 <script src="js/views/login.js" defer></script>
 <script src="js/views/dashboard.js" defer></script>
+<script src="js/views/scanner.js" defer></script>
+<script src="js/views/archive.js" defer></script>
 <script src="js/views/products.js" defer></script>
 <script src="js/views/import.js" defer></script>
 <script src="js/views/inventory.js" defer></script>
@@ -85,9 +106,12 @@
 <script src="js/views/sales.js" defer></script>
 <script src="js/views/purchases.js" defer></script>
 <script src="js/views/production.js" defer></script>
+<script src="js/views/glass.js" defer></script>
+<script src="js/views/rough.js" defer></script>
 <script src="js/views/reports.js" defer></script>
 <script src="js/views/settings.js" defer></script>
 <script src="js/demo.js" defer></script>
+<script src="js/pwa.js" defer></script>
 <script src="js/main.js" defer></script>
 </body>
 </html>

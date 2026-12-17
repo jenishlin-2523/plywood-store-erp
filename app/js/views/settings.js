@@ -3,8 +3,8 @@
 (function (E) {
   const ui = E.ui, U = E.util, esc = U.esc, F = E.fmt, $ = ui.$, can = p => E.auth.can(p);
   const SECTIONS = [
-    ['company', 'Company profile', 'company.edit'], ['general', 'General', 'settings.edit'], ['product', 'Products', 'settings.edit'], ['inventory', 'Inventory', 'settings.edit'], ['billing', 'Billing', 'settings.edit'], ['tax', 'Tax (GST)', 'settings.edit'], ['scanner', 'Barcode scanner', 'settings.edit'], ['numbering', 'Document numbers', 'settings.edit'],
-    ['users', 'Users', 'users.manage'], ['roles', 'Roles and permissions', 'roles.manage'], ['data', 'Backup and data', ['data.backup', 'data.erase']],
+    ['company', 'Company profile', 'company.edit'], ['general', 'General', 'settings.edit'], ['product', 'Products', 'settings.edit'], ['inventory', 'Inventory', 'settings.edit'], ['glass', 'Glass cutting', 'settings.edit'], ['billing', 'Billing', 'settings.edit'], ['rough', 'Rough bills', 'settings.edit'], ['tax', 'Tax (GST)', 'settings.edit'], ['scanner', 'Barcode scanner', 'settings.edit'], ['numbering', 'Document numbers', 'settings.edit'],
+    ['users', 'Users', 'users.manage'], ['roles', 'Roles and permissions', 'roles.manage'], ['archive', 'Archive', 'settings.edit'], ['data', 'Backup and data', ['data.backup', 'data.erase']],
   ];
   const mine = () => SECTIONS.filter(s => [].concat(s[2]).some(can));
   const layout = (root, id) => { const el = ui.node(`<div class="set"><nav class="subnav" aria-label="Settings">${mine().map(([k, label]) => `<a href="#/settings/${k}" class="${k === id ? 'on' : ''}" ${k === id ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav><div class="set-body"></div></div>`); root.append(el); return $('.set-body', el); };
@@ -64,9 +64,10 @@
     const s = E.settings.get('product'), form = ui.form([
       { name: 'needCode', label: 'Code is required', type: 'check', value: s.needCode, span: 2, hint: 'Off by default. Products without a code cannot be scanned.' }, { name: 'needRack', label: 'Rack is required', type: 'check', value: s.needRack, span: 2, hint: 'Off by default.' }, { type: 'heading', label: 'Automatic codes' },
       { name: 'autoCode', label: 'Create a code when it is left blank', type: 'check', value: s.autoCode, span: 2, hint: 'Off by default. Codes already in your sheet are never changed.' }, { name: 'autoPrefix', label: 'Starts with', value: s.autoPrefix }, { name: 'autoDigits', label: 'Number of digits', type: 'num', value: s.autoDigits },
-      { type: 'heading', label: 'Measurement box, in products and raw materials' }, { name: 'sizeUnits', label: 'Units to choose from', type: 'area', rows: 7, value: s.sizeUnits.join('\n'), hint: 'One on each line. The first one is filled in for you. Any other unit can still be typed.' }, { name: 'sizeBoxes', label: 'Sizes to start with', type: 'num', value: s.sizeBoxes, hint: '2 gives 20 sqft x 40 sqft. 3 adds a place for thickness. More can be added on each item.' }]);
-    page(title, form, async d => { if (/\s/.test(d.autoPrefix.trim())) throw new E.AppError('Check the highlighted fields.', { autoPrefix: 'A code cannot contain spaces.' }); await E.settings.save('product', Object.assign(d, { autoPrefix: d.autoPrefix.trim(), autoDigits: number(d, 'autoDigits', 'Digits', 3, 10), sizeUnits: d.sizeUnits.split('\n').map(U.clean).filter((x, i, l) => x && l.findIndex(y => U.key(y) === U.key(x)) === i), sizeBoxes: number(d, 'sizeBoxes', 'Sizes', 1, 6) })); });
-    box(body, '', form); body.append(ui.node('<p class="note">The Product Master always has the same columns: Category, Brand, Name, Quantity, Unit, Rack, Code, Purchase price and MRP, then Measurement.</p>'));
+      { type: 'heading', label: 'Measurement box, in products and raw materials' }, { name: 'sizeUnits', label: 'Units to choose from', type: 'area', rows: 7, value: s.sizeUnits.join('\n'), hint: 'One on each line. The first one is filled in for you. Any other unit can still be typed.' }, { name: 'sizeBoxes', label: 'Sizes to start with', type: 'num', value: s.sizeBoxes, hint: '2 gives 20 sqft x 40 sqft. 3 adds a place for thickness. More can be added on each item.' },
+      { type: 'heading', label: 'Thickness' }, { name: 'thicknessUnit', label: 'Unit when only a number is typed', type: 'combo', strict: true, clear: false, value: s.thicknessUnits[0], options: ['mm', 'cm', 'in'], hint: 'Typing 5 then means 5 mm. Any unit can still be typed.' }]);
+    page(title, form, async d => { if (/\s/.test(d.autoPrefix.trim())) throw new E.AppError('Check the highlighted fields.', { autoPrefix: 'A code cannot contain spaces.' }); const thick = d.thicknessUnit; delete d.thicknessUnit; await E.settings.save('product', Object.assign(d, { thicknessUnits: [thick, ...s.thicknessUnits.filter(x => x !== thick)], autoPrefix: d.autoPrefix.trim(), autoDigits: number(d, 'autoDigits', 'Digits', 3, 10), sizeUnits: d.sizeUnits.split('\n').map(U.clean).filter((x, i, l) => x && l.findIndex(y => U.key(y) === U.key(x)) === i), sizeBoxes: number(d, 'sizeBoxes', 'Sizes', 1, 6) })); });
+    box(body, '', form); body.append(ui.node('<p class="note">The Product Master always has the same columns: Category, Brand, Name, Quantity, Unit, Rack, Code, Purchase price and MRP, then Measurement, Thickness, Selling price, Barcode and Notes.</p>'));
   });
   route('inventory', (body, title) => {
     const s = E.settings.get('inventory'), form = ui.form([
@@ -76,15 +77,38 @@
     const who = p => E.data.list('roles').filter(r => r.locked || r.perms.includes(p)).map(r => r.name).join(', ');
     box(body, 'Who can change stock', ui.node(`<div>${ui.facts([['Adjust', who('inventory.adjust')], ['Receive', who('inventory.receive')], ['Record defect stock', who('inventory.issue')], ['Move between racks', who('inventory.transfer')]])}</div>`), ui.node(`<p class="muted">${can('roles.manage') ? 'Change this in <a href="#/settings/roles">Roles and permissions</a>.' : 'An administrator can change this in Roles and permissions.'}</p>`));
   });
+  route('glass', (body, title) => {
+    const g = E.settings.get('glass'), form = ui.form([
+      { name: 'measureIn', label: 'Sizes are measured in', type: 'combo', strict: true, clear: false, value: g.measureIn, options: E.glass.UNITS.map(([value, label]) => ({ value, label })), hint: 'The starting choice wherever a size is entered. It can be changed each time.' },
+      { name: 'roundSide', label: 'Bill each side up to the next', type: 'combo', strict: true, clear: false, value: g.roundSide, options: [{ value: 0, label: 'No rounding, bill as measured' }, { value: 1, label: '1 inch' }, { value: 3, label: '3 inches' }, { value: 6, label: '6 inches' }, { value: 12, label: '1 foot' }], hint: 'Changes the area that is billed from now on. Saved bills stay as they are.' },
+      { type: 'heading', label: 'Leftovers worth keeping' }, { name: 'minSide', label: 'Shortest side, in inches', type: 'num', value: g.minSide }, { name: 'minArea', label: 'Smallest area, in square feet', type: 'num', value: g.minArea, hint: 'Anything smaller is counted as waste, unless it is ticked by hand.' },
+      { type: 'heading', label: 'Cutting plan' }, { name: 'turn', label: 'Pieces may be turned sideways to save glass', type: 'check', value: g.turn, span: 2, hint: 'Turn this off if most of your glass has a pattern. It can be changed for each cutting.' }]);
+    page(title, form, d => E.settings.save('glass', Object.assign(d, { minSide: number(d, 'minSide', 'The side', 0, 200, false), minArea: number(d, 'minArea', 'The area', 0, 200, false) }))); box(body, '', form);
+    body.append(ui.node('<p class="note">Area is width x height x pieces, rounded to the decimals of the unit. The amount is that area x the rate.</p>'));
+  });
+  route('rough', (body, title) => {
+    const r = E.settings.get('rough'), form = ui.form([
+      { name: 'lockMinutes', label: 'Lock again after (minutes)', type: 'num', value: r.lockMinutes, hint: 'Counted from the last time the section was used.' }, { name: 'terms', label: 'Text at the end of a rough bill', type: 'area', rows: 3, value: r.terms, span: 2 }]);
+    page(title, form, d => E.settings.save('rough', { lockMinutes: number(d, 'lockMinutes', 'The time', 1, 240), terms: d.terms.trim() })); box(body, '', form);
+    const had = E.rough.hasPassword(), b = ui.node(`<div><button type="button" class="btn" id="roughPass">${had ? 'Change password' : 'Set a password'}</button></div>`); b.firstElementChild.onclick = E.views.roughPassword;
+    if (can('rough.use')) box(body, 'Password', ui.node(`<p>${had ? 'A password is set. It is asked for each time the section is opened.' : 'No password is set yet, so rough bills cannot be opened.'}</p>`), b);
+    body.append(ui.node('<p class="note">Rough bills never change stock and are never part of sales, GST or reports. Each print says that it is not a tax invoice.</p>'));
+  });
+  route('archive', (body, title) => {
+    const a = E.settings.get('archive'), form = ui.form([
+      { name: 'months', label: 'Keep finished records in daily lists for (months)', type: 'num', value: a.months, hint: 'Older ones can be archived.' }, { name: 'auto', label: 'Archive them automatically, once a day', type: 'check', value: a.auto, span: 2, hint: 'Off means someone starts it on the Archive page.' }]);
+    page(title, form, d => E.settings.save('archive', { months: number(d, 'months', 'The time', 1, 120), auto: d.auto })); box(body, '', form);
+    body.append(ui.node(`<p class="note">Archiving deletes nothing. Archived records stay complete, still count in reports, and can be brought back. Unpaid bills and open orders are never archived.${can('archive.view') ? ' <a href="#/archive">Open the archive</a>' : ''}</p>`));
+  });
   route('billing', (body, title) => {
     const b = E.settings.get('billing'), form = ui.form([
-      { type: 'heading', label: 'Price and discount' }, { name: 'mrpDiscount', label: 'Standard discount on MRP (%)', type: 'num', value: b.mrpDiscount, hint: 'The selling price is the MRP less this. 0 sells at MRP.' }, { name: 'maxDiscount', label: 'Highest discount allowed (%)', type: 'num', value: b.maxDiscount, hint: 'Applies on top of the standard discount.' },
+      { type: 'heading', label: 'Price and discount' }, { name: 'mrpDiscount', label: 'Standard discount on MRP (%)', type: 'num', value: b.mrpDiscount, hint: 'Used for products without their own Selling price, which then sell at MRP less this. 0 sells at MRP.' }, { name: 'maxDiscount', label: 'Highest discount allowed (%)', type: 'num', value: b.maxDiscount, hint: 'On top of the standard discount. A lower final amount counts as a discount too.' },
       { name: 'lineDiscount', label: 'Allow a discount on each item', type: 'check', value: b.lineDiscount }, { name: 'billDiscount', label: 'Allow a discount on the whole bill', type: 'check', value: b.billDiscount }, { name: 'roundOff', label: 'Round the total to the nearest rupee', type: 'check', value: b.roundOff, span: 2 },
-      { type: 'heading', label: 'Invoice layout' }, { name: 'layout', label: 'Paper', type: 'combo', strict: true, clear: false, value: b.layout, options: [{ value: 'a4', label: 'A4 invoice' }, { value: 'thermal', label: '80 mm receipt' }] }, { name: 'title', label: 'Title', value: b.title, placeholder: 'Invoice', hint: 'For example, Invoice or Tax Invoice.' }, { name: 'terms', label: 'Terms', type: 'area', rows: 3, value: b.terms }, { name: 'footer', label: 'Closing line', type: 'area', rows: 3, value: b.footer },
+      { type: 'heading', label: 'Invoice layout' }, { name: 'layout', label: 'Paper', type: 'combo', strict: true, clear: false, value: b.layout, options: [{ value: 'a4', label: 'A4 invoice' }, { value: 'thermal', label: '80 mm receipt' }] }, { name: 'title', label: 'Title', value: b.title, placeholder: 'Invoice', hint: 'For example, Invoice or Tax Invoice.' }, { name: 'titleNoGst', label: 'Title of a bill without GST', value: b.titleNoGst, placeholder: 'Same title', hint: 'For example, Bill of Supply. Ask your accountant which title applies.' }, { name: 'defaultTax', label: 'New bills start', type: 'combo', strict: true, clear: false, value: b.defaultTax, options: [{ value: 'gst', label: 'With GST' }, { value: 'none', label: 'Without GST' }], hint: 'Used only while GST is on in Tax settings. It can be changed on each bill.' }, { name: 'terms', label: 'Terms', type: 'area', rows: 3, value: b.terms }, { name: 'footer', label: 'Closing line', type: 'area', rows: 3, value: b.footer },
       { name: 'showTax', label: 'Show tax details', type: 'check', value: b.showTax }, { name: 'showSignature', label: 'Show a place for the signature', type: 'check', value: b.showSignature }, { name: 'printAfterSave', label: 'Open the print window after saving a bill', type: 'check', value: b.printAfterSave, span: 2 },
       { type: 'heading', label: 'UPI' }, { name: 'upiId', label: 'UPI ID', value: b.upiId, hint: 'Billing then shows a QR code for the exact amount.' }, { name: 'payee', label: 'Name shown to the payer', value: b.payee, hint: 'Leave blank to use the company name.' }]);
     page(title, form, d => { const upiId = d.upiId.trim(); if (upiId && !U.isUpi(upiId)) throw new E.AppError('Check the highlighted fields.', { upiId: 'A UPI ID looks like name@bank.' });
-      return E.settings.save('billing', Object.assign(d, { upiId, payee: U.clean(d.payee), title: U.clean(d.title) || 'Invoice', terms: d.terms.trim(), footer: d.footer.trim(), mrpDiscount: number(d, 'mrpDiscount', 'Discount', 0, 100, false), maxDiscount: number(d, 'maxDiscount', 'Highest discount', 0, 100, false) })); });
+      return E.settings.save('billing', Object.assign(d, { upiId, payee: U.clean(d.payee), title: U.clean(d.title) || 'Invoice', titleNoGst: U.clean(d.titleNoGst), terms: d.terms.trim(), footer: d.footer.trim(), mrpDiscount: number(d, 'mrpDiscount', 'Discount', 0, 100, false), maxDiscount: number(d, 'maxDiscount', 'Highest discount', 0, 100, false) })); });
     box(body, '', form); body.append(ui.node('<p class="note">Rack numbers, product codes and purchase prices never appear on invoices, PDFs or messages to customers.</p>'));
   });
 
@@ -97,7 +121,7 @@
     el.addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; const r = rates[+e.target.closest('tr').dataset.i]; if (k === 'def') def = r.id; else r[k] = k === 'active' ? e.target.checked : e.target.value; form.touch(); });
     el.addEventListener('click', e => { if (e.target.closest('[data-add]')) { rates.push({ id: U.uid(), name: '', rate: '', active: true }); form.touch(); draw(); const i = $('tbody tr:last-child input', el); if (i) i.focus(); } const x = e.target.closest('[data-rm]'); if (x) { rates.splice(+x.closest('tr').dataset.i, 1); form.touch(); draw(); } });
     page(title, form, d => E.tax.saveRates(Object.assign(d, { rates, defaultRateId: def }))); box(body, '', form); box(body, 'GST rates', el);
-    body.append(ui.node('<p class="note">Each category can have its own rate and HSN code. Categories without one use the default rate. Bills already saved are not changed. Confirm the rates with your accountant.</p>'));
+    body.append(ui.node('<p class="note">Each category can have its own rate and HSN code. Categories without one use the default rate. Each raw material can have its own too. Bills already saved are not changed. Confirm the rates with your accountant.</p>'));
   });
 
   /* ---------- scanner ---------- */
@@ -133,13 +157,13 @@
   /* ---------- users ---------- */
   async function editUser(u) {
     const roles = E.data.list('roles').filter(r => E.auth.isSuper() || (!r.locked && r.perms.every(can)) || (u && u.roleId === r.id));
-    const form = ui.form([{ name: 'name', label: 'Name', value: u && u.name, hint: 'The username is shown if this is blank.' }, { name: 'username', label: 'Username', required: true, value: u && u.username }, { name: 'roleId', label: 'Role', type: 'combo', strict: true, clear: false, required: true, value: u ? u.roleId : '', options: roles.map(r => ({ value: r.id, label: r.name })) }, { name: 'pass', label: u ? 'New password' : 'Password', type: 'password', required: !u, hint: u ? 'Leave blank to keep the current one.' : 'At least 6 characters.' }, { name: 'active', label: 'Active. Can sign in.', type: 'check', value: u ? u.active : true, span: 2 }]);
+    const form = ui.form([{ name: 'name', label: 'Name', value: u && u.name, hint: 'The username is shown if this is blank.' }, { name: 'username', label: 'Username', required: true, value: u && u.username }, { name: 'roleId', label: 'Role', type: 'combo', strict: true, clear: false, required: true, value: u ? u.roleId : '', options: roles.map(r => ({ value: r.id, label: r.name })) }, { name: 'pass', label: u ? 'New password' : 'Password', type: 'password', required: !u, hint: u ? 'Leave blank to keep the current one.' : `At least ${E.auth.minPass()} characters.` }, { name: 'active', label: 'Active. Can sign in.', type: 'check', value: u ? u.active : true, span: 2 }]);
     if (await ui.dialog({ title: u ? 'Edit user' : 'Add user', body: form, form, onSave: () => E.auth.saveUser(u && u.id, form.read()) })) { ui.toast('User saved', 'ok'); E.router.refresh(); }
   }
   route('users', (body, title) => {
     E.page({ title, refresh: () => table.draw(), actions: [{ id: 'add', label: 'Add user', primary: true, onClick: () => editUser() }] });
     const table = ui.table({ grow: false, pager: false, rows: () => E.data.list('users'), sort: { key: 'name', dir: 'asc' }, onOpen: editUser, columns: [{ key: 'name', label: 'Name' }, { key: 'username', label: 'Username', width: 150 }, { key: 'role', label: 'Role', width: 190, text: E.auth.roleName }, { key: 'lastLogin', label: 'Last sign-in', width: 170, text: u => (u.lastLogin ? F.dateTime(u.lastLogin) : 'Never') }, { key: 'active', label: 'Status', width: 100, sort: u => +u.active, html: u => ui.pill(u.active ? ['Active', 'ok'] : ['Inactive', '']) }] });
-    body.append(table.el, ui.node('<p class="note">Users cannot be deleted, because bills and the audit log refer to them. Deactivate a person who has left. Sign-in here keeps staff to their own work on this device. It is not protection against someone with technical knowledge and access to the computer.</p>'));
+    body.append(table.el, ui.node('<p class="note">Users cannot be deleted, because bills and the audit log refer to them. Deactivate a person who has left. ' + (E.server ? 'Deactivating someone, or giving them a new password, signs them out on every device at once.' : 'Sign-in here keeps staff to their own work on this device. It is not protection against someone with technical knowledge and access to the computer.') + '</p>'));
   });
 
   /* ---------- roles ---------- */
@@ -165,26 +189,43 @@
   function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   route('data', (body, title) => {
     E.page({ title }); const back = b => ui.run(async () => { const f = await E.backup.create(); download(f.name, f.text); ui.toast('Backup downloaded', 'ok'); }, { button: b });
-    const btn = (label, fn, cls = '') => { const b = ui.node(`<div><button type="button" class="btn ${cls}">${label}</button></div>`); b.firstElementChild.onclick = () => fn(b.firstElementChild); return b; }, say = t => ui.node(`<p>${esc(t)}</p>`);
-    if (can('data.backup')) box(body, 'Back up', say('All records are kept in this browser on this device only. Clearing the browser data deletes them. Download a backup regularly and keep it somewhere else.'), btn('Download backup', back, 'primary'));
+    const here = E.server ? 'on the server' : 'on this device', btn = (label, fn, cls = '') => { const b = ui.node(`<div><button type="button" class="btn ${cls}">${label}</button></div>`); b.firstElementChild.onclick = () => fn(b.firstElementChild); return b; }, say = t => ui.node(`<p>${esc(t)}</p>`);
+    if (can('data.backup')) box(body, 'Back up', say(E.server ? 'All records are kept on the shared server. Download a copy now and then, and keep it somewhere else: it also opens in the version of this app that works without a server.' : 'All records are kept in this browser on this device only. Clearing the browser data deletes them. Download a backup regularly and keep it somewhere else.'), btn('Download backup', back, 'primary'));
+    if (E.server && can('data.backup')) saved(body);
     if (!can('data.erase')) return;
     const file = ui.node('<input type="file" accept=".json,application/json" aria-label="Backup file" hidden>');
     file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) ui.run(async () => {
       const d = E.backup.inspect(await f.text()), n = k => (d.data[k] || []).length;
-      if (!await ui.confirm({ title: 'Replace everything with this backup?', message: `Backup of ${d.company || 'Your Company'} from ${F.dateTime(d.at)}: ${U.plural(n('products'), 'product')}, ${U.plural(n('invoices'), 'invoice')}, ${U.plural(n('users'), 'user')}. All records now on this device will be replaced.`, ok: 'Restore backup', danger: true, typed: 'RESTORE' })) return;
+      if (!await ui.confirm({ title: 'Replace everything with this backup?', message: `Backup of ${d.company || 'Your Company'} from ${F.dateTime(d.at)}: ${U.plural(n('products'), 'product')}, ${U.plural(n('invoices'), 'invoice')}, ${U.plural(n('users'), 'user')}. All records now ${here} will be replaced.`, ok: 'Restore backup', danger: true, typed: 'RESTORE' })) return;
       const same = await E.backup.restore(d); if (!same) await E.auth.logout().catch(() => {}); E.auth.resume(); ui.toast(same ? 'Backup restored' : 'Backup restored. Sign in with a user from the backup.', 'ok'); E.router.render();
     }); };
-    box(body, 'Restore', say('Replaces all records on this device with the ones in a backup file. Download a backup of the current records first.'), btn('Choose backup file', () => file.click()), file);
+    box(body, 'Restore', say(E.server ? 'Replaces all records on the server with the ones in a backup file. The server first saves a copy of the present records, and everyone else is signed out. Use this once to bring in the records of a device that worked on its own.' : 'Replaces all records on this device with the ones in a backup file. Download a backup of the current records first.'), btn('Choose backup file', () => file.click()), file);
     box(body, 'Delete all records', say('Deletes every product, stock movement, customer, supplier, bill and other document, so you can start again with a new sheet. Your company profile, settings, users and audit log stay.'), btn('Delete all records', async b => {
       const n = k => E.data.count(k);
       if (!await ui.confirm({ title: 'Delete all records?', message: `${U.plural(E.products.list().length, 'product')}, ${U.plural(n('invoices'), 'bill')}, ${U.plural(n('customers'), 'customer')} and ${U.plural(n('suppliers'), 'supplier')} will be deleted, with all their stock and documents. This cannot be undone without a backup file.`, ok: 'Delete all records', danger: true, typed: 'DELETE' })) return;
       ui.run(async () => { await E.backup.clearRecords(); ui.toast('All records deleted', 'ok'); }, { button: b });
     }, 'danger'));
-    box(body, 'Erase all data', say('Deletes every product, document, user and setting on this device. Only a backup file can bring them back.'), btn('Erase all data', async b => {
-      if (!await ui.confirm({ title: 'Erase all data?', message: 'Every record on this device will be deleted. This cannot be undone without a backup file.', ok: 'Erase everything', danger: true, typed: 'ERASE' })) return;
+    box(body, 'Erase all data', say(`Deletes every product, document, user and setting ${here}. Only a backup can bring them back.`), btn('Erase all data', async b => {
+      if (!await ui.confirm({ title: 'Erase all data?', message: `Every record ${here} will be deleted. This cannot be undone without a backup.`, ok: 'Erase everything', danger: true, typed: 'ERASE' })) return;
       ui.run(async () => { await E.backup.erase(); E.auth.resume(); if (E.data.name() === E.DEMO_DB) { location.reload(); return; } ui.toast('All data erased', 'ok'); history.replaceState(null, '', '#/'); E.router.render(); }, { button: b });
     }, 'danger'));
   });
+
+  /** Copies the server has made: one a day, one before anything is replaced or deleted, and any made by hand. */
+  function saved(body) {
+    const KIND = { daily: 'Every day', manual: 'Made by hand', before: 'Before a restore or deletion' }, size = n => (n < 2 ** 20 ? `${Math.ceil(n / 1024)} KB` : `${F.num(Math.round(n / 2 ** 20 * 10) / 10)} MB`);
+    const p = ui.node('<section class="panel"><header><h2>Backups on the server</h2><button type="button" class="btn sm">Back up now</button></header><div class="pad"></div></section>'), pad = $('.pad', p); let list = null;
+    const table = ui.table({ grow: false, rows: () => list || [], sort: { key: 'at', dir: 'desc' }, empty: ui.empty('No backups yet', 'The server makes one every day.'), columns: [{ key: 'at', label: 'Made on', width: 180, text: b => F.dateTime(b.at) }, { key: 'kind', label: 'Reason', text: b => KIND[b.kind] }, { key: 'size', label: 'Size', num: true, width: 100, text: b => size(b.size) },
+      can('data.erase') && { key: 'x', label: '', width: 100, sortable: false, html: b => `<button type="button" class="btn sm" data-back="${esc(b.name)}">Restore</button>` }].filter(Boolean) });
+    const load = async () => { const r = await E.server.backups(); list = r.list.map(b => Object.assign({ id: b.name }, b)); pad.textContent = `The server saves a copy every day and keeps the last ${r.keep} of each kind. Copy that folder to another computer or drive as well, so that a broken server does not take the backups with it.`; table.reset(); };
+    $('button', p).onclick = e => ui.run(async () => { await E.server.backupNow(); await load(); ui.toast('Backup saved on the server', 'ok'); }, { button: e.currentTarget });
+    table.el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-back]'), x = b && list.find(i => i.name === b.dataset.back); if (!x) return; e.stopPropagation();
+      if (!await ui.confirm({ title: 'Replace everything with this backup?', message: `All records on the server will go back to how they were on ${F.dateTime(x.at)}. The present records are saved as a backup first, and everyone else is signed out.`, ok: 'Restore backup', danger: true, typed: 'RESTORE' })) return;
+      ui.run(async () => { const same = await E.server.restoreBackup(x.name); ui.toast(same ? 'Backup restored' : 'Backup restored. Sign in with a user from the backup.', 'ok'); E.router.render(); }, { button: b });
+    });
+    p.append(table.el); body.append(p); ui.run(load);
+  }
 
   /* ---------- audit log ---------- */
   const words = k => ((E.products.FIELDS.find(f => f.key === k) || {}).label || ({ gstin: 'GSTIN', stateCode: 'State', roleId: 'Role', taxRateId: 'GST rate', hsn: 'HSN code', upiId: 'UPI ID', fyStartMonth: 'Financial year starts in month' })[k] || (/^[a-z]+([A-Z][a-z]*)*$/.test(k) ? (k[0].toUpperCase() + k.slice(1)).replace(/[A-Z]/g, (c, i) => (i ? ' ' + c.toLowerCase() : c)) : k));

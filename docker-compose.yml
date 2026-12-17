@@ -1,0 +1,28 @@
+# The app behind Caddy, which takes care of https. Set DOMAIN in .env first.
+services:
+  erp:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 20s
+    environment:
+      ERP_TRUST_PROXY: "1"
+      ERP_SETUP_CODE: ${ERP_SETUP_CODE:-}
+      ERP_BACKUP_KEEP: ${ERP_BACKUP_KEEP:-30}
+      ERP_SESSION_HOURS: ${ERP_SESSION_HOURS:-72}
+      ERP_MAX_UPLOAD_MB: ${ERP_MAX_UPLOAD_MB:-64}
+      TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - erp-data:/data
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [erp]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+volumes:
+  erp-data:
+  caddy-data:

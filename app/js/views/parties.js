@@ -26,7 +26,7 @@
         { name: 'phone', label: sup ? 'Phone number' : 'Contact number', value: p.phone }, { name: 'email', label: 'Email', value: p.email }, { name: 'address', label: 'Address', type: 'area', value: p.address, span: 2 },
         { name: 'gstin', label: 'GSTIN', value: p.gstin, hint: 'Optional' }, { name: 'stateCode', label: 'State', type: 'combo', strict: true, clear: false, value: p.stateCode || '', options: E.views.stateOptions(), hint: 'Decides between CGST + SGST and IGST.' }, { name: 'active', label: 'Active', type: 'check', value: old ? p.active : true, span: 2 },
       ]);
-      const save = b => ui.run(async () => { const r = await E.parties.save(kind, old && old.id, form.read()); form.clean(); ui.toast(`${r.name} saved`, 'ok'); E.router.go(`#/${kind}/${r.id}`); }, { form, button: b });
+      const save = b => ui.run(async () => { const r = await E.parties.save(kind, old && old.id, Object.assign(form.read(), { baseRev: old ? old.rev || 0 : undefined })); form.clean(); ui.toast(`${r.name} saved`, 'ok'); E.router.go(`#/${kind}/${r.id}`); }, { form, button: b });
       E.page({ title: old ? `Edit ${one}` : `Add ${one}`, sub: old ? old.name : '', back, guard: () => form.dirty(), actions: [{ id: 'discard', label: 'Discard', onClick: () => E.router.leave(back) }, { id: 'save', label: 'Save', primary: true, onClick: save }] });
       const el = ui.node('<section class="panel narrow"><div class="pad"></div></section>'); el.firstElementChild.append(form.el); root.append(el); form.focus('name');
     };

@@ -30,6 +30,10 @@
     calendar: '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',
     scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M13.500 9v6M16 9v6"/>',
     out: '<path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4"/>',
+    camera: '<path d="M4 8h4l1.500-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.500"/>',
+    glass: '<path d="M4 4h16v16H4zM4 14h9M13 4v16M13 9h7"/>',
+    rough: '<path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/>',
+    archive: '<path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4"/>',
   };
   ui.icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
   ui.pill = ([text, tone]) => `<span class="pill ${tone || ''}">${esc(text)}</span>`;
@@ -93,6 +97,10 @@
     $(typed ? '[data-typed]' : danger ? '[data-no]' : '[data-yes]', el).focus();
   });
   ui.dialogOpen = () => open.length > 0;
+  /** Closes every dialog as if Discard was pressed in each. */
+  ui.closeAll = () => [...open].reverse().forEach(el => ($('[data-no]', el) || $('[data-x]', el)).click());
+  /** The dialog on top, if any. The camera pauses while another dialog covers it. */
+  ui.topDialog = () => open[open.length - 1] || null;
 
   ui.empty = (title, text, action = '') => `<div class="empty"><b>${esc(title)}</b><p>${esc(text)}</p>${action}</div>`;
   /** rows: [label, value, isHtml?] */

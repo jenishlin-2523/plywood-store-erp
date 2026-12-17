@@ -10,6 +10,10 @@
 .paper>footer{display:flex;justify-content:space-between;gap:24px;align-items:flex-end;padding-top:22px;break-inside:avoid}.paper .sign{text-align:center}
 .paper.report{max-width:none;font-size:10.5px}.paper.report header{border:0;padding-bottom:6px}.paper.report th,.paper.report td{padding:3px 5px}
 
+.paper{position:relative}.paper .mark{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;overflow:hidden;font-size:74px;font-weight:700;letter-spacing:.04em;white-space:nowrap;color:#1c2530;opacity:.1;transform:rotate(-32deg)}
+.paper th.banner{text-align:center;background:#fff;font-size:13px;letter-spacing:.02em}.slip .banner{font-weight:700;border:1px solid #000;padding:2px 4px;margin-top:4px}
+.paper.cut-sheet h3{margin:12px 0 5px;font-size:13px;color:#1c2530}.paper.cut-sheet .plans{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}.paper.cut-sheet figure{break-inside:avoid}.paper.cut-sheet>p{padding-top:8px}
+.label{box-sizing:border-box;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:.6mm;padding:1.6mm 2mm;background:#fff;color:#000;font:2.6mm/1.2 "Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;break-after:page;break-inside:avoid}.label b{font-size:2.9mm;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.label small{font-size:2.3mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.label svg{grid-row:3;width:100%;height:100%;min-height:0;display:block}.label span{grid-row:4;display:flex;justify-content:space-between;gap:2mm}.label i{font-style:normal}.label strong{font-size:2.9mm}.label:last-child{break-after:auto}
 .slip{width:74mm;margin:0 auto;color:#000;background:#fff;font-size:12px;line-height:1.35}.slip header,.slip footer{text-align:center}.slip img{max-width:50mm;max-height:18mm}.slip h1{font-size:15px}.slip h2{font-size:13px;margin-top:4px}.slip dl>div,.slip .items p:last-child{display:flex;justify-content:space-between;gap:8px}.slip dl,.slip .items{border-top:1px dashed #000;padding:6px 0;margin-top:6px}.slip dd{text-align:end}.slip .items>div{padding:2px 0}.slip .totals{width:auto;gap:1px}.slip .totals .strong{font-size:14px;border:0;padding:0}.slip footer{border-top:1px dashed #000;padding-top:6px;margin-top:6px}
 
 .preview{padding:26px;overflow-x:auto}
@@ -21,4 +25,5 @@
   #printArea{display:block!important}
   *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
+@media screen and (max-width:620px){.paper .mark{font-size:42px}}
 @media (max-width:620px){.preview{padding:14px}.paper>header,.paper .who,.paper .end{flex-direction:column;gap:12px}.paper .who dl,.paper .totals{width:100%;min-width:0}}

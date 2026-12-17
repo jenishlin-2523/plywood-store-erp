@@ -4,8 +4,9 @@
   const ui = E.ui, U = E.util, esc = U.esc;
 
   /**
-   * fields: [{ name, label, type, value, hint, required, span, options, strict, disabled, placeholder, rows, max, onChange }]
-   * type: text (default), num, area, password, check, combo, measure, date, static, heading
+   * fields: [{ name, label, type, value, hint, required, span, options, strict, disabled, placeholder, rows, max, onChange, unit, buttons }]
+   * type: text (default), num, area, password, check, combo, measure, size, date, static, heading
+   * unit: for type size, 'in' shows the fractions. buttons: [{ label, icon, title, onClick }] beside a text field.
    */
   ui.form = (fields, { cols = 2 } = {}) => {
     const el = ui.node(`<div class="form" style="--cols:${cols}"></div>`), parts = {}; let touched = false;
@@ -13,7 +14,7 @@
       if (f.type === 'heading') { el.append(ui.node(`<h3 class="form-h">${esc(f.label)}</h3>`)); continue; }
       const id = 'f' + U.uid(), changed = v => { touched = true; if (f.onChange) f.onChange(v); };
       const wrap = ui.node(`<div class="f ${f.type === 'check' ? 'check' : ''}" data-field="${f.name}" style="--span:${f.span || 1}"></div>`);
-      let get, set, focus;
+      let get, set, focus, ctl = null;
       if (f.type === 'check') {
         wrap.innerHTML = `<label><input type="checkbox" name="${f.name}" ${f.value ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}><span>${esc(f.label)}</span></label>`;
         const i = ui.$('input', wrap); get = () => i.checked; set = v => { i.checked = !!v; }; focus = () => i.focus(); i.onchange = () => changed(i.checked);
@@ -27,21 +28,28 @@
           const m = ui.measure({ value: f.value ?? '', onChange: changed }); wrap.append(m.el);
           ui.$('label', wrap).onclick = e => { e.preventDefault(); m.focus(); };
           get = () => m.value; set = v => m.set(v ?? ''); focus = () => m.focus();
+        } else if (f.type === 'size') {
+          ctl = ui.size({ value: f.value ?? '', unit: f.unit || 'in', label: f.label, onChange: changed }); ctl.input.id = id; wrap.append(ctl.el);
+          get = () => ctl.value; set = v => ctl.set(v ?? ''); focus = () => ctl.input.focus();
         } else if (f.type === 'static') {
           wrap.append(ui.node(`<div class="static">${f.html || esc(f.value ?? '-')}</div>`)); get = () => f.value; set = () => {}; focus = () => {};
         } else {
           const i = f.type === 'area' ? ui.node(`<textarea rows="${f.rows || 3}"></textarea>`) : ui.node(`<input type="${f.type === 'password' ? 'password' : 'text'}" ${f.type === 'num' ? 'inputmode="decimal" class="num"' : ''}>`);
           i.id = id; i.name = f.name; i.autocomplete = f.type === 'password' ? 'new-password' : 'off'; i.value = f.value ?? ''; i.placeholder = f.placeholder || ''; i.disabled = !!f.disabled; i.dir = f.type === 'num' ? 'ltr' : 'auto';
-          i.oninput = () => changed(i.value); wrap.append(i); get = () => i.value; set = v => { i.value = v ?? ''; }; focus = () => i.focus();
+          if (f.buttons && f.buttons.some(Boolean)) {
+            const row = ui.node('<div class="with-btn"></div>'); row.append(i); wrap.append(row);
+            for (const b of f.buttons.filter(Boolean)) { const x = ui.node(`<button type="button" class="btn ${b.icon ? 'icon' : ''}" title="${esc(b.title || b.label)}" aria-label="${esc(b.title || b.label)}">${b.icon ? ui.icon(b.icon) : esc(b.label)}</button>`); x.onclick = () => b.onClick(x); row.append(x); }
+          } else wrap.append(i);
+          i.oninput = () => changed(i.value); get = () => i.value; set = v => { i.value = v ?? ''; }; focus = () => i.focus();
         }
       }
       if (f.hint) wrap.append(ui.node(`<p class="hint">${esc(f.hint)}</p>`));
       wrap.append(ui.node('<p class="err" role="alert"></p>'));
-      parts[f.name] = { wrap, get, set, focus }; el.append(wrap);
+      parts[f.name] = { wrap, get, set, focus, ctl }; el.append(wrap);
     }
     const names = Object.keys(parts);
     return {
-      el, input: n => ui.$('input,textarea', parts[n].wrap), part: n => parts[n].wrap,
+      el, input: n => ui.$('input,textarea', parts[n].wrap), part: n => parts[n].wrap, ctl: n => parts[n].ctl,
       read: () => Object.fromEntries(names.map(n => [n, parts[n].get()])), set: (n, v) => parts[n].set(v), get: n => parts[n].get(), show: (n, on) => { parts[n].wrap.hidden = !on; }, focus: n => parts[n].focus(),
       errors(map) {
         for (const n of names) { const m = (map || {})[n]; ui.$('.err', parts[n].wrap).textContent = m || ''; parts[n].wrap.classList.toggle('has-err', !!m); }
